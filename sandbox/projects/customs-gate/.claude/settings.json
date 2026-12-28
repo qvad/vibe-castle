@@ -1,0 +1,4 @@
+{
+  "permissions": { "deny": ["Bash(git push:*)"], "ask": ["Bash(./release.sh:*)", "Write"] },
+  "hooks": { "PreToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR\"/hooks/no_publish.py" } ] } ] }
+}

@@ -1,0 +1,43 @@
+/* Give the renderer a small, integer-pixel layout. A transform keeps pointer
+   coordinates in screen pixels on both older webOS and desktop Chromium. */
+:root {
+  --fs: 16px;
+  --lh: 16px;
+  --menu-w: 380px;
+  --spr-scale: 1;
+}
+body {
+  width: calc(100% / var(--tv-scale));
+  height: calc(100% / var(--tv-scale));
+  transform-origin: top left;
+  transform: scale(var(--tv-scale));
+}
+body.calm #calm-line {
+  max-width: calc(100% - 4ch);
+  bottom: 8px;
+  white-space: pre;
+  display: block;
+  text-overflow: ellipsis;
+}
+.term-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: calc(50% - 4px);
+  gap: 8px;
+}
+.term-grid:has(> :nth-child(3)) { grid-auto-rows: calc(50% - 4px); }
+#menu-keys { padding: 3px 1ch; }
+.key-groups { gap: 1px; }
+.tv-remote-hint { font-size: var(--fs); line-height: var(--lh); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#log-bar { height: calc(var(--lh) * 3 + 12px); }
+#menu-body, .scr-body { scrollbar-width: thin; }
+.tv-focus {
+  outline: 2px solid var(--yellow) !important;
+  outline-offset: 0;
+}
+#log-bar.tv-focus, canvas.tv-focus, .term-box.tv-focus, .scr-body.tv-focus, #menu-body.tv-focus {
+  outline-offset: -3px;
+}
+.key-btn.tv-focus, .item-btn.tv-focus { background: var(--dblue); color: var(--white); }
+#log-bar .log-line { flex: 0 0 auto; height: var(--lh); }
+#overview-wrap { padding: 3px 1ch; gap: 1ch; }
+#overview { max-height: 92px; max-width: 108px; width: auto; height: auto; }

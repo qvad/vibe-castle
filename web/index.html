@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Vibe Castle</title>
+  <link rel="icon" type="image/png" href="./icon.png">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div id="app">
+    <header id="status-bar"></header>
+    <div id="workspace">
+      <main id="map-pane">
+        <canvas id="fort-canvas"></canvas>
+        <div id="first-hint" class="hidden" aria-live="polite"></div>
+        <div id="replay-bar" class="hidden"></div>
+        <div id="calm-line" aria-live="polite"></div>
+      </main>
+      <aside id="menu-pane" aria-label="Castle menu">
+        <div id="menu-head"></div>
+        <div id="menu-body"></div>
+        <div id="overview-wrap">
+          <div id="map-box">
+            <div class="sec-title map-title">MAP</div>
+            <canvas id="overview"></canvas>
+          </div>
+          <div id="side-list"></div>
+        </div>
+        <div id="menu-keys"></div>
+      </aside>
+      <section id="screen-overlay" class="hidden" aria-label="Castle screen"></section>
+    </div>
+    <footer id="log-bar" aria-label="Announcements"></footer>
+  </div>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

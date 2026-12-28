@@ -1,0 +1,126 @@
+// The rooms that all projects share: the Great Hall with its feast tables and the barrels of the limits, the dormitory, the infirmary.
+import { G } from "./palette.js";
+import { leftOf, providerOf } from "./names.js";
+import { furnish, lay } from "./plans.js";
+
+/** The Great Hall, its interior from x 22 to 61. The right half is the mirror image of the left half. */
+export const GREAT = { x: 21, y: 13, w: 42, h: 11 };
+export const DORM = { x: 2, y: 13, w: 20, h: 11 };
+export const INFIRMARY = { x: 62, y: 13, w: 20, h: 11 };
+/** Where the racks of the limits stand. The ones beside the way in are filled first. */
+const RACKS = [34, 45, 23, 56];
+
+const mirror = (x, w) => 84 - x - w;
+
+function pair(world, name, x, y, w = 1) {
+  furnish(world, name, x, y);
+  furnish(world, name, mirror(x, w), y, { flip: true });
+}
+
+function lamps(world, room, spots, { reach = 5.5, name = "lamp" } = {}) {
+  for (const [x, y] of spots) {
+    const top = y + (name === "lamp" ? 0 : -1);
+    furnish(world, name, x, y);
+    world.addLight(x + 0.5, top + 0.4, reach, room);
+    world.torches.push({ x, y });
+  }
+}
+
+export function buildCommons(world) {
+  // The Great Hall comes last, so that the walls between it and its neighbours are its own
+  world.room(DORM, "dormitory", null, "dorm", "dblue");
+  world.room(INFIRMARY, "infirmary", null, "infirm", "dred");
+  world.room(GREAT, "great", null, "great", "dyellow");
+  const open = (x, y) => world.setTile(x, y, G.FDOT, "dgray", { walk: true, kind: "great", proj: null });
+  for (let x = 40; x <= 43; x++) { open(x, GREAT.y); open(x, GREAT.y + GREAT.h - 1); }
+  for (let y = 17; y <= 19; y++) { open(21, y); open(62, y); }
+
+  buildDormitory(world);
+  buildInfirmary(world);
+  buildGreatHall(world);
+}
+
+function buildGreatHall(world) {
+  for (let y = 13; y <= 23; y++) lay(world, `carpet_wide_${y === 13 ? "top" : y === 23 ? "end" : "mid"}`, 40, y);
+  pair(world, "rug_green", 29, 16, 4);
+  pair(world, "plant_red", 22, 14);
+  pair(world, "banner_red", 28, 14);
+  pair(world, "fireplace", 29, 14, 4);
+  pair(world, "banner_blue", 33, 14);
+  pair(world, "statue", 39, 14);
+  for (const x of [31, 53]) world.addLight(x, 15.2, 7, GREAT);
+  // Two armchairs and two places on the rug before each fire
+  for (const x of [29, 51]) {
+    furnish(world, "armchair", x, 16);
+    furnish(world, "armchair", x + 3, 16, { flip: true });
+  }
+  // Two feast tables in each half, with chairs behind and stools in front of them
+  for (const x of [23, 32, 45, 54]) {
+    for (let i = 0; i < 7; i++) {
+      furnish(world, "chair_high", x + i, 19);
+      furnish(world, "stool", x + i, 21);
+    }
+    furnish(world, "table_feast", x, 20);
+  }
+  lamps(world, GREAT, [[22, 20], [39, 20], [44, 20], [61, 20]]);
+
+  // The places at the fire first, then the tables from the middle outwards
+  for (const [x, face] of [[32, -1], [51, 1], [29, 1], [54, -1]]) world.greatSpots.push({ x, y: 16, face });
+  for (const x of [30, 53, 31, 52]) world.greatSpots.push({ x, y: 17 });
+  for (const x of [32, 45, 23, 54]) for (let i = 0; i < 7; i++) world.greatSpots.push({ x: x + i, y: 19 }, { x: x + i, y: 21 });
+}
+
+function buildDormitory(world) {
+  furnish(world, "rug_blue", 5, 17);
+  let n = 0;
+  for (const y of [14, 16, 20, 22]) {
+    for (const x0 of [3, 13]) {
+      for (let x = x0; x < x0 + 8; x++) {
+        furnish(world, `bunk${n++ % 3}`, x, y);
+        world.dormSpots.push({ x, y });
+      }
+    }
+    n++;
+  }
+  lamps(world, DORM, [[11, 22], [12, 22]], { reach: 6.5, name: "lamp_back" });
+  world.signs.push({ heads: "dormitory", ink: "blue", glyph: "z", picture: "sign_bed", cx: 12, x: 10, y: 13, w: 4 });
+}
+
+function buildInfirmary(world) {
+  furnish(world, "cross_rug", 70, 17);
+  furnish(world, "medicine", 71, 14);
+  furnish(world, "healer", 70, 21);
+  for (const y of [14, 21]) {
+    for (const x of [69, 74, 67, 76, 65, 78, 63, 80]) {
+      furnish(world, "cot", x, y);
+      world.infirmarySpots.push({ x, y });
+    }
+  }
+  for (const x of [64, 68, 75, 79]) furnish(world, "plant_red", x, 14);
+  lamps(world, INFIRMARY, [[66, 21], [77, 21]]);
+  world.addLight(72, 16, 7, INFIRMARY);
+  world.signs.push({ heads: "infirmary", ink: "green", glyph: "+", picture: "sign_cross", cx: 72, x: 70, y: 13, w: 4 });
+}
+
+/** The barrels that show what is left of the limits. A place without a limit holds the larder of the Great Hall. */
+export function drawLimits(world) {
+  world.kegs = [];
+  world.rackSigns = [];
+  world.places = world.places.filter(p => p.id !== "racks");
+  const racks = world.hideLimits ? [] : world.racks;
+  RACKS.forEach((x, slot) => {
+    const lim = racks[slot];
+    if (!lim) { furnish(world, "larder", x, 14, { list: world.kegs }); return; }
+    const { pct, color } = leftOf(lim), full = Math.round(pct / 10);
+    furnish(world, "keg_rack", x, 14, { list: world.kegs });
+    for (let i = 0; i < 10; i++) {
+      // the lower row fills first
+      const kx = x + (i % 5), ky = 15 - ((i / 5) | 0);
+      world.kegs.push({ spr: i < full ? `keg_${color}` : "keg_empty", x: kx, y: 13.75 + ky - 14, row: 15, hall: null });
+      world.setTile(kx, ky, i < full ? G.BARREL : G.MIDDOT, i < full ? color : "dgray", { walk: false });
+    }
+    world.places.push({ id: "racks", x, y: 14, w: 5, h: 2 });
+    world.rackSigns.push({ limit: lim, who: providerOf(lim), cx: x + 2.5, x: x - 1.75, y: 16, w: 8.5 });
+  });
+  world.touch(22, 13, 40, 4);
+}
