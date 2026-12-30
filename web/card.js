@@ -149,6 +149,15 @@ export class InfoCard {
   }
 
   refresh(nowMs) {
+    if (this._layout !== this.world.projectOrder) {
+      this._layout = this.world.projectOrder;
+      const at = this.renderer.hover;
+      if (at && this.target?.type !== "dwarf") {
+        at.room = this.world.getRoom(at.x, at.y);
+        this.target = pickHoverTarget(this.world, this.sim, at.x, at.y);
+        if (!this.target) this.hide();
+      }
+    }
     if (!this.visible || !this.target) return;
     if (nowMs - this._lastRefresh < 500) return;
     this._lastRefresh = nowMs;

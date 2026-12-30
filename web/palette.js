@@ -20,9 +20,9 @@ export const PAL = {
 
 export const PROVIDER_COLOR = {
   claude:  "orange",
-  codex:   "green",
-  gemini:  "cyan",
-  local:   "magenta",
+  codex:   "white",
+  gemini:  "blue",
+  local:   "green",
   other:   "gray",
 };
 

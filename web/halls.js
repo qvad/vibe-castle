@@ -75,7 +75,7 @@ export function buildHall(world, info, side, row, orderIdx) {
     stockCount: info.stockCount || 2,
   };
   world.halls.set(pid, hall);
-  info.digs ??= tier - 1;
+  info.digs = Math.max(info.digs || 0, tier - 1);
   buildMine(world, hall, info.digs);
   drawStock(world, hall);
 }

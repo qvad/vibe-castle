@@ -20,16 +20,15 @@ OUT, FADE, BAND = ROOT / "out/film", 18 / film.FPS, 164   # one shot melts into 
 rec = film.load(film.HERE / "take.jsonl.gz")
 MANY = [at for at, e in rec["events"] if e["p"] == "arrive"][-1] + 3500   # the last two apprentices have come: more agents are at work than at any other time
 EVERYWHERE = MANY + 30300   # agents of one hall stand at the levers, the shelf, the desk and the bell
-PROJECTS = [p["name"] for p in rec["states"][-1][1]["projects"]]
+PROJECTS = {p["name"]: p["id"] for p in rec["states"][-1][1]["projects"]}
 ENTRY = {"at": [33, 20.5], "tile": 24}   # the gate, the Great Hall and the first hall in one picture: they run in, the camera stands still
 SONG = "/music/one.mp3" if (ROOT / "web/music/one.mp3").exists() else None   # not in the repository. Without it the films have only the game's own sounds
 CREDIT = ("Music: ElevenLabs Music (AI)", "All other sounds are made by the game") if SONG else ("All sounds are made by the game", "")
 
 
 def hall(project, c=9, r=5.1):
-    """A place in a hall: columns count from its outer wall to its door, rows from its upper wall. A hall has 19 columns and 11 rows, the dwarves of its mine stand in row 13."""
-    row, right = divmod(PROJECTS.index(project), 2)
-    return [62 - c if right else 21 + c, 23 + 16 * row + r]
+    """A place in a hall: columns count from its outer wall to its door, rows from its upper wall. A hall has 19 columns and 11 rows, the dwarves of its mine stand in row 13. Halls move to where they are needed, so film.js looks up where this one is."""
+    return {"hall": PROJECTS[project], "c": c, "r": r}
 
 
 HARBOR = {"at": hall("Harbor API"), "tile": 48}   # the hall alone
@@ -169,7 +168,7 @@ def health():
 
 
 def calm():
-    return rec, [dict(t=MANY - 14000, unseen=12, s=5, a="Press z: the calm view", b="The camera wanders from hall to hall by itself", keys=["z"]),
+    return rec, [dict(t=MANY - 14000, unseen=12, s=5, a="Press z: the calm view", b="The camera holds still while the busy halls fit", keys=["z"]),
                  dict(s=6.5, a="Press m: sound", b="Sit back and watch them work"),
                  dict(s=3.4, a="Tiles: DawnLike by DragonDePlatino, adapted", b="Palette: DawnBringer. CC BY 4.0 (creativecommons.org)"),
                  dict(s=2.8, a=CREDIT[0], b=CREDIT[1])], [], "wide"

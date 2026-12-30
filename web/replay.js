@@ -13,6 +13,7 @@ export function createReplay(sim, history) {
   const firstT = events.length ? events[0][0] : history.from;
   sim.replayLog = [];
   sim.replay = {
+    halls: sim.replay?.halls || sim.world.projectOrder,
     terminals: sim.replay?.terminals || sim.world.terminals.save(),
     day: history.day, from: history.from, to: history.to, speed: 300,
     time: firstT, events, evIdx: 0, rawUnits, units: new Map(), counts: {}, fails: 0, blocks: 0,
@@ -60,6 +61,11 @@ export function seekReplay(sim, targetT) {
   }
   rp.evIdx = idx;
 
+  const needed = new Set();
+  for (const [idx, st] of stateByIdx) {
+    if (isBusy(st) && rp.rawUnits[idx]) needed.add(rp.rawUnits[idx].project);
+  }
+  sim.world.assignHalls(needed);
   const taken = new Set();
   for (const [uIdx, st] of stateByIdx) {
     if (!isBusy(st) && targetT - st.last > ONE_HOUR) continue;
@@ -149,6 +155,7 @@ export function stepReplay(sim, dtSec) {
     routeUnit(sim, u);
   }
 
+  if (changed.size) sim.syncHalls();
   for (const [id, u] of rp.units) {
     if (!isBusy(u) && rp.time - u.lastActive > ONE_HOUR) { sim.world.terminals.releaseUnit(id); rp.units.delete(id); }
   }

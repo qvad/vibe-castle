@@ -9,7 +9,7 @@ The game starts in **graphics**. Press `g` to switch between pictures and **text
 | Real thing | In the castle |
 |---|---|
 | Project | A hall with its name on the top wall and its own mine below. |
-| Agent thread | A dwarf `☻`. Agents arriving during play enter through the gate. A subagent `☺` is smaller in graphics. The provider gives the colour. Claude is orange, Codex green, Gemini cyan, local models magenta and others grey. |
+| Agent thread | A dwarf `☻`. Agents arriving during play enter through the gate. A subagent `☺` is smaller in graphics. The dwarf and its work bubble share the provider colour. OpenAI (Codex) is white, Gemini blue, Claude orange, local AI green and others grey. |
 | `command` | A console lights up in the mine. Chips fly as the dwarf works. A success turns the screen green for up to 2.2 s. A failure turns it red for up to 3.5 s and brings down rocks. A free console can be taken again at once. |
 | `edit` | The dwarf works at the forge. Sparks fly. |
 | `read`, `search` | The library shelves for files, the globe for the web. |
@@ -23,7 +23,7 @@ The game starts in **graphics**. Press `g` to switch between pictures and **text
 | `waiting` | The agent needs the player. A question shows a yellow `?`. Other requests show a padlock (`!` in text). For these the guard and bars appear when the dwarf stops at the door. |
 | `block` | In graphics a guard raises a shield. A red X strikes out the instrument for 6 s in live play. The log gives the reason. |
 | `done`, `queued` | Rest by a fire or a table in the Great Hall. After more than 2 h in that state, sleep in the dormitory. |
-| `failed`, `stopped` | A failed dwarf lies in the hospital. A white X on a red square marks the bed in graphics, a red `X` in text. A stopped dwarf waits by the hall door, dim in graphics. |
+| `failed`, `stopped` | A failed dwarf lies in the hospital. A white X on a red square marks the bed in graphics, a red `X` in text. A stopped dwarf waits by the hall door or rests in the Great Hall if another project takes its place. It looks dim in graphics. |
 | AI limits | Up to four barrel racks in the Great Hall. Each provider contributes the limit with the least left. The four lowest get racks. Ten barrels stand for 100%, rounded to the nearest barrel. From 16 px per tile the name and percentage go below. Below 25% the barrels are yellow, below 10% red. |
 | Computer | The mill shows processor load, the cistern RAM and the smelters the graphics cards. Click a building for Health. |
 | Scheduled task | The next task is a caravan on the western road. It moves towards the depot during the last two minutes before it is due. |
@@ -48,7 +48,9 @@ The 14 instrument symbols in text are `console` `>` · `hammer` `T` · `book` `�
 
 One level, seen from above, 84 tiles wide. A river crosses the surface. The road leads through the gate to the Great Hall. The dormitory is on its left, the hospital on its right. Including walls, the Great Hall is 42 × 11 tiles and each side room is 20 × 11. The dormitory has 64 bunks and the hospital 16 beds. A green cross marks the hospital rug. When occupied, the dormitory and hospital show head counts on the wall. The hospital sign is a green cross, in text a green `+`.
 
-Project halls start on the south wall of the Great Hall. They stand two to a row, on either side of a four-tile corridor. Each measures 19 × 11 tiles including walls. Rows start 16 tiles apart. The first halls follow the order of the feed. Projects used in the last 24 h come first. Within each group the most lifetime work comes first. Further halls go at the end. Existing halls keep their places.
+Project halls start on the south wall of the Great Hall. They stand two to a row, on either side of a four-tile corridor. Each measures 19 × 11 tiles including walls. Rows start 16 tiles apart.
+
+The castle opens another row when a project needs a hall and all the halls are busy. A hall stays lit while agents work, wait for the player or run commands in the background. When fewer rows suffice, projects in the last row can move into dark halls nearer the gate. The name on the wall, the stockpile and the mine belong to the project.
 
 The two sides are mirror images. Along the upper wall, from the outside towards the door, stand the machine, forge, library and writing desk. Along the lower wall are the stockpile, garden, stairs to the mine, beds and bell. Furniture and floors identify the workshops without words. A workshop's floor gets a bright edge when someone works there or the pointer is over it. Hold the pointer over a room for 220 ms to read its card. Click or tap to keep the card open, then press `Esc` or tap the same place to close it.
 
@@ -58,7 +60,7 @@ Click the screen or desk of a busy console to view its agent. At 16 px per tile 
 
 **The works** stand to the right of the gate when the feed includes machine data. The mill wheel sits in the river. Its speed follows processor load, one turn in 3 s at full load. Water in the cistern rises with RAM use. Each furnace glows with the load of a graphics card. Magma alongside or below it shows the share of memory in use. The hall fits 19 cards. With more it shows 17 and a count of the rest. A sleeping card shows `z` and an unknown load shows `?`. The board shows individual loads for up to three cards, then their average. The lower board gives combined VRAM use when known.
 
-**First view.** The page chooses the largest starting tile that fits the map width, with a minimum of 16 px. The choices are 16, 32 and 48 px in graphics and 16, 24 and 32 px in text. The view includes as much of the first mines as it can while keeping the top of the Great Hall in sight. If it misses everyone busy, the camera tries each busy dwarf in turn as the centre and takes the view that shows the most of them.
+**First view.** The page chooses the largest starting tile that fits the map width, with a minimum of 16 px. The choices are 16, 32 and 48 px in graphics and 16, 24 and 32 px in text. The camera shows as many rows of halls and mines as fit. If it misses everyone busy, the camera tries each busy dwarf in turn as the centre and takes the view that shows the most of them.
 
 **Walking and short jobs.** Dwarves take paths over walkable tiles and prefer free places. Walking speed is at least nine tiles a second. A longer path raises the speed to its length divided by 1.35 s.
 
@@ -110,7 +112,7 @@ The overview map shows the castle at two pixels per tile before scaling. A white
 
 **Calm view** (`z`) fills the window with the map. A hint stays for 5 s. The bottom line then shows who needs the player or the latest announcement, which fades after 10 s. It also says when play is paused or a replay is over.
 
-The camera alternates between waiting dwarves and busy halls, favouring those it has shown least recently. It stays for 14 s at a stop while the work or wait lasts. With nobody busy the camera spends 20 s each at the Great Hall, the works if readings are available, and the gate. A request interrupts a rest. Reduced motion cuts out the glide.
+The camera holds still when the active halls fit on screen together. The bottom line can switch between requests without moving the map. When the halls do not fit, the camera visits waiting dwarves and busy halls for 14 s at a time, favouring those it has shown least recently. With nobody busy it can visit the Great Hall, the works if readings are available, and the gate for 20 s each. New work or a request interrupts a rest. Reduced motion cuts out the glide.
 
 Sound, look, pause and zoom keys work in calm view. Press `z` or `Esc` to restore the previous view. A drag leaves calm view where the camera stands.
 

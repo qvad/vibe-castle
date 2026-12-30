@@ -1,16 +1,16 @@
 // The help: what every place on the map looks like and what happens there, what is over the heads, and the keys.
-import { INSTRUMENTS } from "./palette.js";
+import { INSTRUMENTS, PROVIDER_COLOR } from "./palette.js";
 import { ROOMS, ROOM_TEXT, WORKS, WORKSHOPS, buildKeyGroups } from "./explain.js";
 import { pictureOf } from "./legend.js";
 import { tv } from "./tv.js";
 
-const PROVIDERS = [
-  ["claude", "orange", "Claude"],
-  ["codex", "green", "Codex"],
-  ["gemini", "cyan", "Gemini"],
-  ["local", "magenta", "Local"],
-  ["other", "gray", "Other"],
-];
+const PROVIDER_LABEL = {
+  claude: "Claude",
+  codex: "OpenAI (Codex)",
+  gemini: "Gemini",
+  local: "Local AI",
+  other: "Other",
+};
 
 export function renderHelpScreen(root, headFn, helpers, ui) {
   const { el, instIcon, spriteIcon } = helpers;
@@ -26,7 +26,8 @@ export function renderHelpScreen(root, headFn, helpers, ui) {
   left.append(el("div", "sec-title", "A DWARF IS AN AGENT"));
   left.append(el("div", "row-wrap c-gray", "Every dwarf is one coding agent. Colour shows its AI provider."));
   const provRow = el("div", "row-wrap help-provs");
-  for (const [p, col, label] of PROVIDERS) {
+  for (const [p, label] of Object.entries(PROVIDER_LABEL)) {
+    const col = PROVIDER_COLOR[p];
     const sp = el("span", `chip c-${col}`);
     sp.append(spriteIcon(`dwarf_${p}`, "☻", col, gfx), document.createTextNode(" " + label));
     provRow.append(sp);
@@ -34,7 +35,7 @@ export function renderHelpScreen(root, headFn, helpers, ui) {
   left.append(provRow);
   const appLine = el("div", "help-row");
   appLine.append(
-    spriteIcon("app_claude", "☺", "orange", gfx),
+    spriteIcon("app_claude", "☺", PROVIDER_COLOR.claude, gfx),
     el("span", "row-wrap", ""),
   );
   appLine.lastChild.append(el("span", "c-white", "Small dwarves are subagents. "), el("span", "c-gray", "They enter through the gate and work in their master's hall."));
@@ -81,7 +82,7 @@ export function renderHelpScreen(root, headFn, helpers, ui) {
   left.append(instList);
 
   // 4. The rooms
-  right.append(el("div", "sec-title", "A HALL IS A PROJECT"), card("hall", "Its wall tells its name, who is at work, and the size of all their contexts.", "A floor shines while somebody works there. A hall where nobody works is dark. The projects with work in the last day are nearest the gate."));
+  right.append(el("div", "sec-title", "A HALL IS A PROJECT"), card("hall", "Its wall tells its name, who is at work, and the size of all their contexts.", "A floor shines while somebody works there. When a hall goes dark, another project can move in. Its name appears on the wall and the lamps come on."));
   right.append(el("div", "sec-title", "THE OTHER PLACES"), cards(ROOMS));
 
   // 5. The buildings of the computer

@@ -65,27 +65,30 @@ def darken(im, factor=0.45, base=(0x14, 0x0c, 0x1c)):
     return out
 
 
-def recolor_dwarf(im, primary, highlight, dark):
-    """Recolour clothes on DawnLike Player row 11 col 0 dwarf (warm orange/brown tunic) per provider."""
+def recolor_dwarf(im, primary, highlight, dark, step=0):
+    """Fit a cap and tunic to Player (0, 11). The second frame sits one pixel lower."""
+    # The source colours differ slightly from DB16. A dot keeps the original pixel.
+    cloth = {"k": DB16["k"], "c": primary, "h": highlight, "d": dark}
     out = im.copy()
     px = out.load()
-    # In Player0/1 (0,11): tunic/boots are warm orange/red/brown around y>=8, beard/face at y<=9
-    for y in range(16):
-        for x in range(16):
-            r, g, b, a = px[x, y]
-            if a == 0:
-                continue
-            # Leave outline, face skin (d2aa99), white highlights, hair/beard brown (y<8) alone; recolour tunic (y>=7)
-            if y >= 7 and (r, g, b) in {(0xd2, 0x7d, 0x2c), (0xda, 0xd4, 0x5e), (0xd0, 0x46, 0x48), (0x85, 0x4c, 0x30)}:
-                if (r, g, b) == (0xda, 0xd4, 0x5e):
-                    px[x, y] = highlight
-                elif (r, g, b) in {(0xd2, 0x7d, 0x2c), (0xd0, 0x46, 0x48)}:
-                    px[x, y] = primary
-                elif y >= 10:
-                    px[x, y] = dark
-            elif y <= 4 and (r, g, b) in {(0xd2, 0x7d, 0x2c), (0xd0, 0x46, 0x48)}:
-                # Also tint helmet/cap band so provider colour reads from afar
-                px[x, y] = primary
+    for y, row in enumerate((
+        ".....kkkkk......",
+        "....khhccck.....",
+        "...khcccccdk....",
+        "...kcccccccdk...",
+        "..........d.....",
+        "..........cd....",
+        "..........d.....",
+        ".........cd.....",
+        "...........hc...",
+        "..........hccd..",
+        "......c.c.cc.d..",
+        "....chcccd...d..",
+        "....ddddd..d....",
+    )):
+        for x, ink in enumerate(row):
+            if ink != ".":
+                px[x, y + step] = cloth[ink]
     return out
 
 
@@ -106,20 +109,6 @@ def make_tucked(im, blanket, dark, light):
         for x in range(2, 14):
             edge = x in (2, 13) or y == 15
             px[x, y] = line if edge else DB16["w"] if y == 8 else light if x == 3 or y == 9 else dark if x == 12 or y == 14 else blanket
-    return out
-
-
-def add_cap_band(im, col, hi):
-    """Add a bright provider-coloured cap & tunic accent so provider colour reads at 16px."""
-    out = im.copy()
-    px = out.load()
-    for y in (9, 10, 11):
-        for x in range(4, 12):
-            if px[x, y][3] > 0 and px[x, y][:3] != (0x14, 0x0c, 0x1c):
-                px[x, y] = hi if (y == 9 and x in (6, 7)) else col
-    for x in range(5, 11):
-        if px[x, 3][3] > 0 and px[x, 3][:3] != (0x14, 0x0c, 0x1c):
-            px[x, 3] = hi if x in (6, 7) else col
     return out
 
 

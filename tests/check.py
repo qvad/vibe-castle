@@ -172,7 +172,8 @@ def screens(g):
     check(near, "a phone shows somebody at work in its first view", len(near))
     check(page.evaluate("document.fonts.check('16px Fort') && [...document.fonts].some(f => /Fort/.test(f.family) && f.status === 'loaded')"), "pixel text font is loaded")
     d = dbg(page)
-    check(d.get("halls") == [p["id"] for p in s["projects"]], "halls stand in the server's order", (d.get("halls") or [])[:4])
+    active = {u["project"] for u in d["units"] if u["status"] in ("working", "waiting")}
+    check(active <= set(d["halls"]) and len(d["halls"]) < len(s["projects"]), "busy projects share a compact set of halls", d["halls"])
     for name, p in (("2048", page), ("1280", small), ("390", phone)):
         check(dbg(p)["camera"]["tile"] >= 16, f"tiles are at least 16 px at the start at {name}", dbg(p)["camera"])
         check(p.evaluate("document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight + 1"), f"page itself does not scroll at {name}")
@@ -187,6 +188,7 @@ def screens(g):
     check(len(d["log"]) > 0 and not any(x in " ".join(dbg(page)["log"]) for x in ("undefined", "null", "NaN")), "announcements read well", d["log"][-2:])
     check("undefined" not in text(page) and "nan" not in re.findall(r"\w+", text(page)), "no broken text on screen")
     small.screenshot(path=OUT / "small.png"); phone.screenshot(path=OUT / "phone.png")
+    page.keyboard.press("+")   # the compact castle can fit entirely on a large screen
     cam = dbg(page)["camera"]; box = page.locator("#overview").bounding_box() if page.locator("#overview").count() else None
     if box:
         page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] * .9); time.sleep(.3)
@@ -640,6 +642,25 @@ def looks(g):
     time.sleep(4); d = dbg(page)
     check(d["gfx"] is True, "graphics is the default look")
     check(page.evaluate("performance.getEntriesByType('resource').some(r => /sprites\\.png/.test(r.name) && r.decodedBodySize > 1000)"), "the sprite sheet is loaded")
+    colours, missing = page.evaluate("""async () => {
+      const { PAL, PROVIDER_COLOR } = await import('/palette.js'), { SPRITES } = await import('/sprites.js');
+      const img = new Image(), ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+      img.src = '/gfx/sprites.png'; await img.decode();
+      ctx.canvas.width = img.width; ctx.canvas.height = img.height; ctx.drawImage(img, 0, 0);
+      const missing = [];
+      for (const [provider, colour] of Object.entries(PROVIDER_COLOR)) for (const pose of ['dwarf', 'app', 'sleep', 'fail']) {
+        const name = pose + '_' + provider, [x, y, frames] = SPRITES[name], rgb = parseInt(PAL[colour].slice(1), 16);
+        for (let i = 0; i < frames; i++) {
+          const pixels = new DataView(ctx.getImageData(x + i * 16, y, 16, 16).data.buffer);
+          let count = 0;
+          for (let p = 0; p < pixels.byteLength; p += 4) if ((pixels.getUint32(p) >>> 8) === rgb) count++;
+          if (count < 8) missing.push([name, i, count]);
+        }
+      }
+      return [PROVIDER_COLOR, missing];
+    }""")
+    check(colours == {"codex": "white", "gemini": "blue", "claude": "orange", "local": "green", "other": "gray"} and not missing,
+          "every dwarf and apprentice frame wears its provider colour", missing or colours)
     check((ms := frame_ms(page, 8)) < 8, "frame work under 8 ms in graphics", ms)
     page.screenshot(path=OUT / "graphics.png")
     box = page.locator("#overview").bounding_box()
@@ -935,6 +956,7 @@ def calm(g):
     busy = g.working()[:4]
     workers = busy + [u for u in f.units if u not in busy and u not in ("demo-1", f.asleep)][:4]
     with f.lock:   # one worker in each of eight halls, to find two halls far apart
+        f.units["demo-1"]["project"] = "p3"   # start one row below the pair that remains after work ends
         for n, uid in enumerate(workers):
             f.units[uid].update(project=f"p{n}", parent=None, status="working")
         for uid in f.units:
@@ -1084,7 +1106,8 @@ def quiet(g):
     centre = lambda p: (lambda c, s: ((c["x"] + s["width"] / 2) / c["tile"], (c["y"] + s["height"] / 2) / c["tile"]))(dbg(p)["camera"], p.locator("#fort-canvas").bounding_box())
     near = lambda p, uid: (lambda s, u: s and s["kind"] == "wait" and abs(s["x"] - u["x"]) < 2 and abs(s["y"] - u["y"]) < 2)(dbg(p)["stop"], unit(p, uid))
     twins = [unit(page, uid) for uid in ids]
-    check(twins[0]["name"] == twins[1]["name"] and abs(twins[0]["x"] - twins[1]["x"]) + abs(twins[0]["y"] - twins[1]["y"]) > 25, "two dwarves of one name wait far apart", twins)
+    check(twins[0]["name"] == twins[1]["name"] and twins[0]["y"] == twins[1]["y"] and set(dbg(page)["halls"]) == {"p0", "p13"},
+          "both requests share the first row even when their projects are far apart in the feed", twins)
     old.keyboard.press("l"); until(lambda: dbg(old)["screen"], 3); time.sleep(.4); old.keyboard.press("Enter")
     old.wait_for_function("() => window.fort.debug().mode === 'replay'", timeout=15000); press(old, old.locator(".seek-track"), .996); old.keyboard.press("z")
     for key, axis in (("ArrowRight", "x"), ("ArrowDown", "y")):   # to the last corner of the map
@@ -1092,8 +1115,10 @@ def quiet(g):
         while (here := dbg(page)["camera"][axis]) != before:
             before = here; page.keyboard.press(key)
     page.keyboard.press("z"); small.keyboard.press("z")
+    shared = dbg(page)["camera"]
     check(until(lambda: '"git push origin main"' in line(page), 8) and near(page, ids[0]), "the line tells what the dwarf in the picture asks for", line(page))
     check(until(lambda: near(page, ids[1]) and '"npm publish"' in line(page), 14), "and what the other one of that name asks for, when it goes on to him", (line(page), dbg(page)["stop"]))
+    check(dbg(page)["camera"] == shared, "the message changes without scrolling between visible requests", shared)
     until(lambda: near(small, ids[1]), 3)   # it is on its way
     while dbg(small)["camera"]["tile"] < 48:
         small.keyboard.press("+")
@@ -1111,7 +1136,7 @@ def quiet(g):
     with f.lock:
         f.units["demo-1"]["project"] = "p4"; f.status("demo-1", "waiting", now(), "", {"by": "t3", "kind": "command", "l": "docker", "cmd": "docker volume prune", "r": "", "t": now(), "options": demo.ALLOW})
     check(until(lambda: (dbg(page)["stop"] or {}).get("kind") == "wait", 2.5), "who needs you is shown at once, also during a rest", dbg(page)["stop"])
-    time.sleep(3); page.keyboard.press("Space"); check(until(lambda: line(page) == "Paused. Space: go on.", 2), "a pause is told", line(page))
+    time.sleep(6); page.keyboard.press("Space"); check(until(lambda: line(page) == "Paused. Space: go on.", 2), "a pause is told", line(page))
     before = centre(page); page.set_viewport_size({"width": 1500, "height": 840}); time.sleep(.5); after = centre(page)
     check(abs(before[0] - after[0]) < .2 and abs(before[1] - after[1]) < .2 and dbg(page)["calm"], "another window size keeps the middle of the picture, also in a pause", (before, after))
     page.keyboard.press("z"); time.sleep(.3); home = dbg(page)["camera"]; page.keyboard.press("ArrowRight"); page.keyboard.press("ArrowDown"); time.sleep(.2)
@@ -1609,6 +1634,54 @@ def rooms(g):
     page = g.page(1024, 664, device_scale_factor=2)
     check(page.locator("#first-hint").is_visible(), "the first visit begins with a hint")
     before = dbg(page)
+    for name, ok in page.evaluate("""async () => {
+      const { World } = await import('/world.js'), { Simulation } = await import('/sim.js'), { census, wording } = await import('/signs.js');
+      const w = new World(), sim = new Simulation(w), checks = {};
+      const projects = Array.from({length:14}, (_, i) => ({id:'p'+i, name:'Project '+i}));
+      const a = {id:'a', project:'p13', status:'working', job:{k:'command', j:77}},
+            b = {id:'b', project:'p7', status:'waiting'}, c = {id:'c', project:'p9', status:'done'};
+      const state = units => ({projects, units, now:1000});
+      const lit = p => census(w, sim).halls.has(p);
+      const sign = p => wording(w.signs.find(s => s.name && s.hall === p), {world:w}, census(w, sim), 25)[0][0];
+      const terminal = () => { const t = w.terminals.of('c77'); return [t.project, t.x, t.y, t.n].join() };
+      sim.applyState(state([a,b,c]), true);
+      const anchor = terminal(), door = w.halls.get('p7').doorPos;
+      checks['a busy project at the end of the feed shares the first row with a waiting one'] =
+        w.projectOrder.join() === 'p7,p13' && lit('p7') && lit('p13');
+      sim.applyEvents([{p:'status',u:'b',s:'done'}]);
+      checks['the hall goes dark when the request ends'] = !lit('p7') && lit('p13');
+      sim.applyEvents([{p:'status',u:'c',s:'working'}]); sim.update(3);
+      checks['the next project lights the same hall with a new sign and leaves its neighbour alone'] =
+        lit('p9') && sign('p9') === 'PROJECT 9' && w.halls.get('p9').doorPos.x === door.x &&
+        w.halls.get('p9').doorPos.y === door.y && !w.halls.has('p7') && terminal() === anchor;
+      const version = w.version;
+      projects[9].name = 'Vibe Castle';
+      sim.applyState(state([a,{...b,status:'done'},{...c,status:'working'}]), false);
+      checks['renaming a project updates its board without rebuilding the map'] = w.version === version && sign('p9') === 'VIBE CASTLE';
+      sim.applyCommands({b:[{j:81, bg:1}]});
+      checks['a background command opens another row and lights the mine'] =
+        w.hallRows === 2 && lit('p7') && w.terminals.of('c81')?.project === 'p7';
+      sim.applyCommands({});
+      checks['the spare row closes when the background command ends'] =
+        w.hallRows === 1 && !w.terminals.of('c81') && terminal() === anchor;
+      sim.startReplay({ from:1, to:5000, units:[{id:'past',project:'p3'}], events:[[1,0,'command','ok','console']] });
+      const replay = w.terminals.of('u:past')?.project === 'p3';
+      sim.exitReplay();
+      checks['replay borrows the halls and returns the live projects and consoles'] =
+        replay && w.projectOrder.join() === 'p9,p13' && terminal() === anchor && !w.terminals.of('u:past');
+      const late = {id:'late', project:'new', status:'working', job:{k:'command', j:82}};
+      sim.applyEvents([{p:'arrive', u:'late', unit:late}]);
+      projects.push({id:'new', name:'Pier', work:90000});
+      sim.applyState(state([a,late]), false);
+      checks['the first project details replace a provisional name and set the size of the mine'] =
+        sign('new') === 'PIER' && w.terminals.mines.get('new').length === 12 && w.terminals.of('c82')?.project === 'new';
+      const { Calm } = await import('/calm.js');
+      const view = { renderer:{viewW:1600, viewH:900, tile:16}, world:{width:84, hallRows:1, halls:new Map()}, sim:{activeUnits:new Map()} };
+      checks['a rest at the gate is not pulled to the halls that fit the window'] =
+        Calm.prototype._frame.call(view, {x:41, y:8, ids:[]}).y < 20;
+      return Object.entries(checks);
+    }"""):
+        check(ok, name)
     for name, ok in page.evaluate("""async () => {
       const [{ World }, { Simulation }, { setPath }, { census, wording }, { ROOMS, WORKSHOPS }, { SPRITES }] =
         await Promise.all(['world', 'sim', 'path', 'signs', 'explain', 'sprites'].map(m => import(`/${m}.js`)));

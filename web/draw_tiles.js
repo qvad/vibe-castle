@@ -122,9 +122,10 @@ export class TileDrawer {
     const { world, tile: t, camX, camY } = r, step = r.reducedMotion ? 1 : Math.min(1, Math.max(0, nowMs - this._then) / 900);
     this._then = nowMs;
     for (const { id, side, bounds: b } of world.halls.values()) {
-      const want = crowd.halls.has(id) ? 0 : NIGHT, was = this._dusk.get(id) ?? want;
+      const slot = world.idx(b.x, b.y);
+      const want = crowd.halls.has(id) ? 0 : NIGHT, was = this._dusk.get(slot) ?? want;
       const dark = Math.abs(want - was) < 0.01 ? want : was + (want - was) * step;
-      this._dusk.set(id, dark);
+      this._dusk.set(slot, dark);
       if (!dark) continue;
       const left = side === "left", beside = left ? 0 : b.x + b.w;
       ctx.globalAlpha = dark;

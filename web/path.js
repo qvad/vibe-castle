@@ -107,7 +107,7 @@ export function takenSpots(units, skipId = null) {
 
 /** The room where his job is done, or null: he stays where he is. */
 function desiredRoom(sim, u) {
-  if (u.status === "waiting" || u.status === "stopped") return { project: u.project, kind: "door" };
+  if (u.status === "waiting" || (u.status === "stopped" && sim.world.halls.has(u.project))) return { project: u.project, kind: "door" };
   if (u.status === "failed") return { project: null, kind: "infirmary" };
   if (sim.stillWorks(u)) {
     const job = sim.jobOf(u);

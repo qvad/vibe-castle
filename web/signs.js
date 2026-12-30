@@ -12,12 +12,13 @@ export function census(world, sim) {
     const room = world.getRoom(Math.round(u.x), Math.round(u.y));
     if (room) heads[room.kind] = (heads[room.kind] || 0) + 1;
     const waits = u.status === "waiting";
-    if (!waits && !sim.stillWorks(u)) continue;
+    if (!sim.needsHall(u)) continue;
     const here = halls.get(u.project) || { work: 0, wait: 0, tokens: 0, fullest: null }, fill = contextOf(u.ctx);
+    halls.set(u.project, here);
+    if (!waits && !sim.stillWorks(u)) continue;
     here[waits ? "wait" : "work"]++;
     if (fill) here.tokens += fill.used;
     if (fill && !(here.fullest && here.fullest.share >= fill.share)) here.fullest = { ...fill, unit: u };
-    halls.set(u.project, here);
     if (room && room.project === u.project && !u.path.length) shops.add(`${u.project}|${room.kind}`);
   }
   return { halls, shops, heads };
@@ -43,7 +44,7 @@ export function wording(sign, { world, hover }, crowd, letters) {
   const { work, wait } = crowd.halls.get(sign.hall) || { work: 0, wait: 0 }, { label } = world.halls.get(sign.hall);
   const [news, ink] = wait ? [`  ${wait} NEED${wait > 1 ? "" : "S"} YOU`, "yellow"] : work ? [`  ${work} AT WORK`, "green"] : ["", "gray"];
   const space = letters - news.length, told = wait ? space > 5 : label.length <= space;   // cut the name rather than leave out that someone waits
-  return [[cut(label, told ? space : letters), wait && !told ? ink : work || wait || pointed ? "white" : "gray"], [told ? news : "", ink]];
+  return [[cut(label, told ? space : letters), wait && !told ? ink : crowd.halls.has(sign.hall) || pointed ? "white" : "gray"], [told ? news : "", ink]];
 }
 
 /** The bright edge of every floor where somebody works, and of the one that is pointed at. */

@@ -76,11 +76,13 @@ In T3 Code, open the right panel of a thread, choose **Browser** and go to `http
 | Has finished | Rests in the Great Hall. After two hours it goes to the dormitory, after twelve it leaves |
 | Has failed | Lies in the hospital with a red mark over the bed |
 
+Each active project gets a hall near the gate. When a project finishes, its hall goes dark. The next project can use that hall, and the name on the wall changes. A hall stays lit while an agent waits for you or a command runs in the background.
+
 Every running command has a console of its own, even if one agent runs ten at the same time. If its dwarf stands somewhere else, a number under the console says whose command it is. When all consoles of a hall are in use, the mine is dug further, up to 38 of them.
 
 The bubble over a dwarf shows its number, the instrument it is using, and the size of its context, such as `147K` tokens. The line under it fills up until the agent has to shorten its context: green, yellow from 70% on, red from 90% on. The wall of each hall shows the size of all contexts at work there. If T3 Code does not know how much the model takes, there is a number without a line. For Gemini it knows no size at all, so none is shown.
 
-The colour of a dwarf's clothes shows the AI: orange for Claude, green for Codex, cyan for Gemini, magenta for a model on your own computer, and grey for any other.
+You can tell the agents apart by their caps and the borders of their work bubbles. White means OpenAI (Codex), blue means Gemini, orange means Claude and green means local AI. Other dwarves wear grey.
 
 Three signs mean that something is held up:
 
@@ -105,7 +107,7 @@ Both pictures on this page were recorded with T3 Code 0.1.18 and made-up tasks. 
 | `b` | Permissions: what waits for you, and the last 12 refused calls of 14 days with the reason |
 | `e` | Health: the processor, the RAM, every graphics card, and what is left of your AI limits |
 | `u` `a` `l` | All agents, the last 180 announcements, and up to 30 past days to replay |
-| `z` | Calm view: only the map, and the camera wanders from hall to hall |
+| `z` | Calm view fills the window with the map. The camera stays still when all the active halls fit on screen. |
 | `m` | Switches the sound on and off |
 | `g` | Switches between graphics and text |
 | `h` | The whole castle, and then your place again |

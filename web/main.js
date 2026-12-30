@@ -81,6 +81,7 @@ const feed = new FeedClient({
   },
   onEvents(events) {
     sim.applyEvents(events);
+    if (events.some(e => e.p === "arrive" && e.unit && !sim.liveProjects.some(p => p.id === e.unit.project))) feed.refresh();
     numbers.sync(sim);
     if (!calm.on) ui.render(false);
   },

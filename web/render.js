@@ -1,7 +1,6 @@
 import { G, PAL, PROVIDER_COLOR } from "./palette.js";
 import { TextDrawer } from "./draw_text.js";
 import { TileDrawer } from "./draw_tiles.js";
-import { GREAT } from "./commons.js";
 import { HALLS_Y, HALL_STEP } from "./halls.js";
 
 const TEXT_SIZES = [8, 16, 24, 32, 40, 48];
@@ -88,8 +87,10 @@ export class Renderer {
     }
     this.tile = best;
     this.camX = Math.round((w * this.tile - this.viewW) / 2);
-    this.camY = Math.max(0, Math.min(GREAT.y * this.tile, (HALLS_Y + HALL_STEP - 1) * this.tile - this.viewH));   // down to the rails of the first mines, but the Great Hall stays in the picture
+    const rows = Math.min(this.world.hallRows, Math.max(1, Math.floor(this.viewH / this.tile / HALL_STEP)));
+    this.camY = Math.max(0, Math.min((HALLS_Y - 1) * this.tile, (HALLS_Y + rows * HALL_STEP - 1) * this.tile - this.viewH));
     this._showWork();
+    this._opening = { x: this.camX, y: this.camY, tile: this.tile, rows };
   }
 
   /** When the first view shows nobody at work, as in a narrow window, move to where most dwarves work or wait. */
@@ -223,6 +224,16 @@ export class Renderer {
 
   render(nowMs) {
     this.resize();
+    // A new row may open below the first view. Leave the camera alone once the player moves it.
+    const start = this._opening;
+    if (start) {
+      if (this.camX !== start.x || this.camY !== start.y || this.tile !== start.tile || this.follow) this._opening = null;
+      else if (start.rows < this.world.hallRows && (start.rows + 1) * HALL_STEP * this.tile <= this.viewH) this.startView();
+    }
+    if (this._mapHeight !== this.world.height) {
+      this._mapHeight = this.world.height;
+      this._clampCam();
+    }
     if (this.follow && this.selectedId) {
       const sel = this.sim.activeUnits.get(this.selectedId);
       if (sel) this.centerOn(sel.x, sel.y);

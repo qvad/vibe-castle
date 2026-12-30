@@ -37,7 +37,12 @@
     const g = window.__game;
     if (g && !g.sound.band) { g.sound.band = { ctx: { state: "running" } }; g.sound.mode = "all"; g.sound.play = c => cues.push({ ...c, at: now }); }
     if (g && !cam.wide) {
-      const us = cam.at ? [{ x: cam.at[0], y: cam.at[1] }] : cam.ids.map(i => g.sim.activeUnits.get(i)).filter(Boolean);
+      let at = cam.at;
+      if (at?.hall) {   // a place in the hall of a project, wherever that hall stands now
+        const h = g.sim.world.halls.get(at.hall);
+        at = h && [h.side === "right" ? h.bounds.x + h.bounds.w - 1 - at.c : h.bounds.x + at.c, h.bounds.y + at.r];
+      }
+      const us = at ? [{ x: at[0], y: at[1] }] : cam.ids.map(i => g.sim.activeUnits.get(i)).filter(Boolean);
       if (us.length) {
         const mid = k => us.reduce((s, u) => s + u[k], 0) / us.length;
         g.renderer.resize(); g.renderer.tile = cam.tile; g.renderer.centerOn(glide(cam.x, mid("x"), dt), glide(cam.y, mid("y"), dt));

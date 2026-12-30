@@ -2,7 +2,7 @@
 // in the list, the tool he uses and the size of his context, with a line below that shows how full it is.
 // From 32-pixel tiles on it also names the tool. Whoever needs you, or was refused something, gets a big
 // one at every size. Where it is crowded the words go first, then the size; the line stays.
-import { G, INSTRUMENTS, PAL } from "./palette.js";
+import { G, INSTRUMENTS, PAL, PROVIDER_COLOR } from "./palette.js";
 import { shortToolLabel } from "./explain.js";
 import { contextOf } from "./names.js";
 
@@ -106,7 +106,7 @@ export function drawBubbles(ctx, drawer, r, nowMs, { items, bodies }, text) {
   }
   for (const b of placed) {
     b.needsYou = b.kind === "permission" || b.kind === "question";
-    b.color = b.kind === "block" ? PAL.red : b.needsYou ? PAL.yellow : PAL.gray;
+    b.color = b.kind === "block" ? PAL.red : b.needsYou ? PAL.yellow : PAL[PROVIDER_COLOR[b.u.provider] || "gray"];
     drawTail(ctx, b);
   }
   for (const b of placed) drawBubble(ctx, drawer, r, nowMs, b, b.needsYou && lit, text);

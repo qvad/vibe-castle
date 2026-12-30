@@ -1,6 +1,6 @@
 // Calm view: full-window map, slow autonomous camera tour, and one status line at the bottom.
 import { GREAT } from "./commons.js";
-import { HALL_STEP } from "./halls.js";
+import { HALLS_Y, HALL_STEP } from "./halls.js";
 
 const GFX_SIZES = [16, 32, 48], TEXT_SIZES = [8, 16, 24, 32, 40, 48];
 const HOLD_S = 14, REST_S = 20, HINT_S = 5, FADE_S = 10, IDLE_S = 3;
@@ -27,8 +27,7 @@ export class Calm {
     this.on = true; r.selectedId = null; r.follow = false;
     document.body.classList.add("calm");
     r.resize();
-    const sizes = (r.gfx ? GFX_SIZES : TEXT_SIZES).filter(s => s >= 16);
-    r.tile = sizes.reduce((best, s) => (s * 22 <= r.viewW && s * 18 <= r.viewH ? s : best), sizes[0] || 16);
+    r.tile = this.autoTile = this._fitHalls();
     this._visited.clear(); this._seq = this._rest = this.hold = this.idle = this._logAge = 0;
     this.stop = this.glide = null; this.hint = HINT_S; this._lastLog = this.sim.log.at(-1) || null; this._lineSig = "";
     this.stop = this._pickNext();
@@ -72,6 +71,9 @@ export class Calm {
     const r = this.renderer;
     if (this.manualUntil && this.manualUntil > performance.now()) return;
     if (this.sim.paused) { r.centerOn(this.x, this.y); return; }   // the window may have another size now
+    // Make room for another row once. Never undo a manual zoom or zoom back and forth between jobs.
+    if (r.tile !== this.autoTile) this.autoTile = null;
+    if (this.autoTile) r.tile = this.autoTile = Math.min(r.tile, this._fitHalls());
     if (!this.stop) this._advance();
     if (this.glide) {
       const g = this.glide, aim = this._aim(g.to);
@@ -87,7 +89,12 @@ export class Calm {
     } else {
       const aim = this._aim(this.stop), limit = this.stop.kind === "rest" ? REST_S : HOLD_S;
       if (!aim || (this.hold += dtSec) >= limit) this._advance();
-      else { Object.assign(this.stop, aim); if (!r.reducedMotion) this._step(this, "x", "y", this._frame(aim), dtSec); }
+      else {
+        Object.assign(this.stop, aim);
+        const frame = this._frame(aim);
+        if (r.reducedMotion) Object.assign(this, frame);
+        else this._step(this, "x", "y", frame, dtSec);
+      }
     }
     r.centerOn(this.x, this.y);
   }
@@ -99,6 +106,13 @@ export class Calm {
     o[kx] += dx; o[ky] += dy;
   }
 
+  _fitHalls() {
+    const { gfx, viewW, viewH } = this.renderer;
+    const rows = this.world.hallRows;
+    return (gfx ? GFX_SIZES : TEXT_SIZES).reduce((best, size) =>
+      size >= 16 && size * GREAT.w <= viewW && size * (rows * HALL_STEP + 1) <= viewH ? size : best, 16);
+  }
+
   /**
    * The middle of the picture for a stop: the hall with its mine, or the corridor if the halls of both sides fit in.
    * Everybody who works there is in it, also far out in the mine, and it does not go beyond the map.
@@ -106,6 +120,17 @@ export class Calm {
   _frame({ x, y, ids, project }) {
     const { viewW, viewH, tile } = this.renderer, wide = viewW / tile, high = viewH / tile, { width, halls } = this.world;
     const hall = halls.get(project);
+    // At a shared scale the message can rotate between projects without moving the map. A rest has nobody to keep in sight.
+    const height = this.world.hallRows * HALL_STEP;
+    if (wide >= GREAT.w && high >= height + 1) {
+      const up = hall ? Math.max(0, Math.ceil(HALLS_Y + height - high)) : 0;
+      const left = (width - wide) / 2;
+      const inside = id => {
+        const u = this.sim.activeUnits.get(id), dest = u.path.at(-1) || u;
+        return dest.x >= left && dest.x + 1 <= left + wide;
+      };
+      if (ids.length && ids.every(inside)) return { x: (width - 1) / 2, y: up + high / 2 - 0.5 };
+    }
     if (hall) {
       const { x: left, y: top, w, h } = hall.bounds;
       x = left + (w - 1) / 2;
@@ -130,7 +155,7 @@ export class Calm {
 
   _pickNext() {
     const waits = this._waiting(), byProj = new Map(), ord = p => { const i = this.world.projectOrder.indexOf(p); return i < 0 ? 9999 : i; };
-    for (const u of this.sim.activeUnits.values()) if (u.status === "working") (byProj.get(u.project) || byProj.set(u.project, []).get(u.project)).push(u);
+    for (const u of this.sim.activeUnits.values()) if (u.status !== "waiting" && this.sim.needsHall(u)) (byProj.get(u.project) || byProj.set(u.project, []).get(u.project)).push(u);
     const halls = [...byProj].map(([project, us]) => ({ kind: "hall", key: `h:${project}`, project, ids: us.map(u => u.id), x: mean(us, "x"), y: mean(us, "y") }))
       .sort((a, b) => (this._visited.get(a.key) || 0) - (this._visited.get(b.key) || 0) || ord(a.project) - ord(b.project));
     if (waits.length && (!this.stop || this.stop.kind !== "wait" || !halls.length)) {
@@ -147,10 +172,10 @@ export class Calm {
 
   _aim(stop) {
     if (!stop) return null;
-    if (stop.kind === "rest") return this._waiting().length ? null : { x: stop.x, y: stop.y, ids: [] };   // who needs you is shown at once
+    if (stop.kind === "rest") return [...this.sim.activeUnits.values()].some(u => this.sim.needsHall(u)) ? null : { x: stop.x, y: stop.y, ids: [] };
     const us = stop.kind === "wait"
       ? [this.sim.activeUnits.get(stop.ids[0])].filter(u => u && u.status === "waiting")
-      : [...this.sim.activeUnits.values()].filter(u => u.status === "working" && u.project === stop.project);
+      : [...this.sim.activeUnits.values()].filter(u => u.project === stop.project && u.status !== "waiting" && this.sim.needsHall(u));
     return us.length ? { project: stop.project, x: mean(us, "x"), y: mean(us, "y"), ids: us.map(u => u.id) } : null;
   }
 

@@ -111,30 +111,67 @@ export class World {
     drawLimits(this);
   }
 
-  syncProjects(projects, limits, works = false) {
+  /** Keep the whole catalogue for names, mine depth and stock, even for projects without a hall. */
+  syncProjects(projects, limits, works = false, needed = new Set(projects.map(p => p.id))) {
     let changed = works !== this.works;
     this.works = works;
-    for (const p of (projects || [])) {
-      if (!this.projectInfo.has(p.id)) {
-        this.projectOrder.push(p.id);
-        this.projectInfo.set(p.id, { ...p, stockCount: Math.min(9, Math.floor((p.today || 0) / 4) + (hashStr(p.id) % 3) + 1) });
-        changed = true;
+    for (const p of projects) {
+      const info = this.projectInfo.get(p.id);
+      if (!info || info.pending) {
+        const stockCount = Math.min(9, Math.floor((p.today || 0) / 4) + (hashStr(p.id) % 3) + 1);
+        this.projectInfo.set(p.id, { ...p, stockCount, digs: info?.digs });
+        if (this.halls.has(p.id)) changed = true;
       } else {
-        const cur = this.projectInfo.get(p.id);
-        cur.name = p.name;
-        cur.today = p.today;
-        cur.active = p.active;
+        Object.assign(info, { name: p.name, today: p.today, active: p.active });
+        const hall = this.halls.get(p.id);
+        if (hall && hall.name !== p.name) {
+          hall.name = p.name;
+          hall.label = String(p.name || p.id).toUpperCase();
+        }
       }
     }
     const prevLim = JSON.stringify(this.limits.map(l => [l.name, Math.round(l.left || 0)]));
     this.limits = (limits || []).map(l => ({ ...l }));
     const nextLim = JSON.stringify(this.limits.map(l => [l.name, Math.round(l.left || 0)]));
-    if (changed) this.build();
-    else if (prevLim !== nextLim) drawLimits(this);
+    if (!this.assignHalls(needed, changed) && prevLim !== nextLim) drawLimits(this);
   }
 
+  /** Keep occupied places in the rows we need. Reuse dark halls before opening another pair. */
+  assignHalls(needed, force = false) {
+    for (const id of needed) {
+      // An arrival or a replay can precede the first catalogue entry for this project.
+      if (!this.projectInfo.has(id)) this.projectInfo.set(id, { id, name: id, pending: true });
+    }
+    const count = Math.min(this.projectInfo.size, Math.max(2, Math.ceil(needed.size / 2) * 2));
+    const order = this.projectOrder.slice(0, count);
+    const missing = new Set(needed);
+    for (const id of order) missing.delete(id);
+    if (missing.size || order.length < count) {
+      for (const id of this.projectInfo.keys()) {
+        if (!missing.has(id)) continue;
+        const free = order.findIndex(p => !needed.has(p));
+        if (free < 0) order.push(id);
+        else order[free] = id;
+      }
+      for (const id of this.projectInfo.keys()) {
+        if (order.length >= count) break;
+        if (!order.includes(id)) order.push(id);
+      }
+    }
+    return this.setHalls(order, force);
+  }
+
+  setHalls(order, force = false) {
+    if (!force && this.version && order.length === this.projectOrder.length && order.every((id, i) => this.projectOrder[i] === id)) return false;
+    this.projectOrder = order;
+    this.build();
+    return true;
+  }
+
+  get hallRows() { return Math.max(1, Math.ceil(this.projectOrder.length / 2)); }
+
   build() {
-    const rows = Math.max(1, Math.ceil(this.projectOrder.length / 2));
+    const rows = this.hallRows;
     const h = Math.max(74, HALLS_Y + rows * HALL_STEP + 2);
     this._alloc(84, h);
     this.halls.clear();
@@ -317,7 +354,7 @@ export class World {
     if (kind === "dormitory") return this.dormSpots;
     if (kind === "infirmary") return this.infirmarySpots;
     if (kind === "surface") return this.depotSpots;
-    const hall = this.halls.get(projectId) || this.halls.values().next().value;
+    const hall = this.halls.get(projectId);
     if (!hall) return this.greatSpots;
     return hall.rooms[kind] || hall.rooms.hall || this.greatSpots;
   }

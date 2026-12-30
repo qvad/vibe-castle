@@ -64,6 +64,34 @@ export class Simulation {
   /** True while he works. When he has finished, it stays true until his last short jobs are acted out. */
   stillWorks(u) { return u.status === "working" || (u.status !== "waiting" && u.acts.length > 0); }
 
+  /** Background commands keep their mine even when the dwarf goes to rest. */
+  needsHall(u) {
+    return u.status === "working" || u.status === "waiting" || u.acts?.length > 0 || !!u.cmds?.some(c => c.bg);
+  }
+
+  syncHalls() {
+    const needed = new Set();
+    for (const u of this.activeUnits.values()) if (this.needsHall(u)) needed.add(u.project);
+    const before = this.world.projectOrder;
+    if (!this.world.assignHalls(needed)) return;
+    for (const u of this.activeUnits.values()) {
+      this._syncUnitConsole(u);
+      this._resettle(u, before);
+    }
+  }
+
+  /** A reassigned mine can put solid rock under a dwarf or across his old route. */
+  _resettle(u, before) {
+    const moved = before.indexOf(u.project) !== this.world.projectOrder.indexOf(u.project);
+    const room = this.world.getRoom(Math.round(u.x), Math.round(u.y));
+    if (!this.world.isWalkable(Math.round(u.x), Math.round(u.y)) || (moved && room?.project && room.project !== u.project)) {
+      place(u, chooseTarget(this, u, takenSpots(this.activeUnits, u.id)) || this.world.gateSpot);
+    } else if (moved || u.path.some(p => !this.world.isWalkable(Math.round(p.x), p.y))) {
+      u.path = [];
+      routeUnit(this, u);
+    }
+  }
+
   unitInstrument(u) {
     if (!u) return null;
     if (u.blockEffect && u.blockEffect.until > this.simTime) return u.blockEffect.x || "console";
@@ -115,10 +143,6 @@ export class Simulation {
       if (bound < told || pct >= 50) this.limitAlerts.set(lim.name, bound);
     }
 
-    const prevVer = this.world.version;
-    this.world.syncProjects(this.liveProjects, this.limits, this.machine !== undefined);
-    const rebuilt = this.world.version !== prevVer;
-
     if (this.run !== data.run) {
       this.run = data.run;
       this.world.terminals.reset();
@@ -128,6 +152,12 @@ export class Simulation {
     for (const id of this.liveUnits.keys()) {
       if (!seen.has(id)) { this.world.terminals.releaseUnit(id); this.liveUnits.delete(id); }
     }
+    const needed = new Set();
+    for (const raw of data.units || []) {
+      if (this.needsHall(raw) || (raw.status === "done" && this.liveUnits.get(raw.id)?.acts.length)) needed.add(raw.project);
+    }
+    const before = this.world.projectOrder;
+    this.world.syncProjects(this.liveProjects, this.limits, this.machine !== undefined, needed);
     const taken = takenSpots(this.liveUnits);
 
     for (const raw of (data.units || [])) {
@@ -153,9 +183,8 @@ export class Simulation {
         const changed = oldJob?.j !== u.job?.j || oldJob?.k !== u.job?.k || oldJob?.t !== u.job?.t;
         if (changed) u.atWork = 0;
         this._syncUnitConsole(u);
-        if (!this.world.isWalkable(Math.round(u.x), Math.round(u.y))) {
-          place(u, chooseTarget(this, u, taken) || this.world.gateSpot);
-        } else if (rebuilt || oldSt !== u.status || oldProject !== u.project || changed || this.jobOf(u)?.k === "command") {
+        if (before !== this.world.projectOrder) this._resettle(u, before);
+        if (oldSt !== u.status || oldProject !== u.project || changed || this.jobOf(u)?.k === "command") {
           routeUnit(this, u);
         }
       }
@@ -213,13 +242,17 @@ export class Simulation {
 
   applyCommands(map) {
     if (this.held) return;
+    let changed = false;
     for (const u of this.liveUnits.values()) {
       const cmds = Object.hasOwn(map, u.id) ? map[u.id] : [];
       if (!cmds.length && !u.cmds.length) continue;
+      const needed = this.needsHall(u);
       u.cmds = cmds;
+      if (needed !== this.needsHall(u)) changed = true;
       this._syncUnitConsole(u);
       if (this.jobOf(u)?.k === "command") routeUnit(this, u);
     }
+    if (changed) this.syncHalls();
   }
 
   setPaused(val) {
@@ -348,6 +381,7 @@ export class Simulation {
         if ((current || acted || ev.job) && u.status === "working") routeUnit(this, u);
       }
     }
+    if (events.length) this.syncHalls();
   }
 
   /** A job that ended before he was seen at it is acted out, in the order in which they began. When too many wait, the least important kind is left out (`ACTED`).
@@ -370,7 +404,10 @@ export class Simulation {
 
   _actDone(u) {
     this._showEnd(u, u.acts.shift());
-    if (u.status === "done" && !u.acts.length) this.onCue("done", u);
+    if (u.status === "done" && !u.acts.length) {
+      this.onCue("done", u);
+      this.syncHalls();
+    }
     this._syncUnitConsole(u);
     routeUnit(this, u);
   }
@@ -400,6 +437,7 @@ export class Simulation {
   startReplay(history) { createReplay(this, history); }
   exitReplay() {
     const saved = this.replay?.terminals;
+    if (this.replay) this.world.setHalls(this.replay.halls);
     this.mode = "live"; this.replay = null; this.paused = false;
     this.world.setReplayMode(false);
     this.world.terminals.restore(saved || []);
