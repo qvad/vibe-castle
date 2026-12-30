@@ -1,0 +1,78 @@
+// Three blows of a smith's hammer stamp a new name into the board.
+import { PAL } from "./palette.js";
+
+const FIRST = 240, BEAT = 360;
+const clamp = n => Math.min(1, Math.max(0, n));
+
+export function forgeName(ctx, r, sign, parts, old, letter, ms, text) {
+  const [[name, ink], news] = parts, n = Math.max(old.length, name.length);
+  const center = s => s.padStart(s.length + Math.floor((n - s.length) / 2)).padEnd(n);
+  const before = center(old), after = center(name);
+  // Open the frame for a longer name, then draw it in again if the new name was shorter.
+  const extra = Math.abs(old.length - name.length);
+  const closed = old.length < name.length ? clamp(1 - ms / FIRST) : clamp((ms - 1200) / 280);
+  const trim = Math.min(extra, 2 * Math.round(extra * closed / 2));   // take a space from both ends together
+  parts.length = 0;
+  for (let i = Math.floor(trim / 2); i < n - Math.ceil(trim / 2); i++) {
+    const pos = (i + .5) * 3 / n, hit = Math.floor(pos);
+    const age = ms - FIRST - hit * BEAT - Math.abs(pos - hit - .5) * 240;
+    const colour = age < 0 ? "gray" : age < 70 ? "white" : age < 190 ? "yellow" : age < 340 ? "orange" : ink;
+    const ch = age < 0 ? before[i] : after[i];
+    const last = parts.at(-1);
+    if (last && last[1] === colour) last[0] += ch;
+    else parts.push([ch, colour]);
+  }
+  parts.push(news);
+
+  const u = letter / 8, t = r.tile, x = sign.cx * t - r.camX - news[0].length * letter / 2;
+  const y = sign.y * t - r.camY + (text ? 0 : (t - 2 * letter) / 2);
+  const strike = i => Math.round(x + (i - 1) * n * letter / 3);
+  const block = (col, dx, dy, w, h) => {
+    ctx.fillStyle = PAL[col];
+    ctx.fillRect(Math.round(dx) * u, Math.round(dy) * u, w * u, h * u);
+  };
+  ctx.save();
+  ctx.translate(0, y);
+  const beat = (ms - FIRST) / BEAT, i = Math.floor(beat), f = beat - i;
+  if (i >= 0 && i < 3) {
+    const at = strike(i) / u;
+    // The flash breaks into a fan of square embers that fall back behind the board.
+    if (f < .22) {
+      block("orange", at - 10, -2, 20, 2);
+      block("yellow", at - 7, -3, 14, 3);
+      block("white", at - 5, -4, 10, 4);
+    }
+    for (let j = -5; j <= 5; j++) {
+      const rise = 36 + (j * j * 7 + i * 3 + j) % 23;
+      const dx = at + j * f * 6, dy = f * (60 * f - rise);
+      if (dy >= 0) continue;
+      if (j % 3 === 0 && f > .2 && f < .55) {
+        block("orange", dx - 1, dy, 3, 1);
+        block("yellow", dx, dy - 2, 1, 5);
+      }
+      block(f < .5 ? "white" : f < .7 ? "yellow" : "orange", dx, dy, 1, 1);
+    }
+  }
+
+  if (beat < 2.65) {
+    const lift = 4 * f * (1 - f), travel = clamp((f - .12) / .76);
+    const at = strike(Math.max(0, Math.min(2, i + travel * travel * (3 - 2 * travel))));
+    ctx.translate(at, -Math.round(12 * lift) * u);
+    ctx.globalAlpha = Math.min(clamp(ms / 100), clamp((2.65 - beat) * 3));
+    ctx.rotate(lift * .8);
+    // Iron head with polished edges, a brass pin and a leather grip.
+    block("black", 2, -8, 14, 5);
+    block("dred", 3, -7, 12, 3);
+    block("orange", 5, -7, 9, 1);
+    for (const grip of [6, 13]) block("yellow", grip, -7, 1, 3);
+    block("black", -4, -11, 9, 11);
+    block("dgray", -3, -10, 7, 9);
+    block("gray", -3, -10, 6, 7);
+    block("white", -3, -10, 6, 1);
+    block("white", -3, -9, 1, 5);
+    block("dyellow", -1, -7, 3, 3);
+    block("yellow", -1, -7, 2, 2);
+    block("gray", -3, -2, 7, 1);
+  }
+  ctx.restore();
+}

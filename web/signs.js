@@ -4,6 +4,7 @@ import { PAL, PROVIDER_COLOR } from "./palette.js";
 import { contextOf, fmtTokens, leftOf } from "./names.js";
 import { textBoard } from "./surface.js";
 import { drawBoard } from "./works_draw.js";
+import { forgeName } from "./forge_name.js";
 
 /** Who is where: agents at work and waiting in each hall with their context, the workshops in use, and the heads in each kind of room. */
 export function census(world, sim) {
@@ -61,15 +62,38 @@ export function drawEdges(ctx, drawer, { world, hover, tile: t, camX, camY, view
   }
 }
 
+// A rebuild replaces the signs. Remember the full label at each position, before fitting it to the wall.
+function changeAt(r, sign, nowMs) {
+  const { bounds, label } = r.world.halls.get(sign.hall), slot = r.world.idx(bounds.x, bounds.y);
+  r.signNames ??= new Map();   // shared by both looks
+  if (r.signVersion !== r.world.version) {   // a row that was closed has no old name when it opens again
+    r.signVersion = r.world.version;
+    const open = new Set([...r.world.halls.values()].map(h => r.world.idx(h.bounds.x, h.bounds.y)));
+    for (const key of r.signNames.keys()) if (!open.has(key)) r.signNames.delete(key);
+  }
+  let entry = r.signNames.get(slot);
+  if (entry?.label !== label) {
+    entry = { label, old: entry?.label, since: nowMs };
+    r.signNames.set(slot, entry);
+  }
+  if (entry.old && (r.reducedMotion || nowMs - entry.since >= 1500)) entry.old = null;
+  return entry.old ? entry : null;
+}
+
 /** Draws every sign in sight. At the smallest size there is room for the names of the halls and the heads only. */
-export function drawSigns(ctx, drawer, r, crowd, text = false) {
+export function drawSigns(ctx, drawer, r, crowd, nowMs, text = false) {
   const { world, tile: t, camX, camY, viewW, viewH } = r;
   const letter = text ? Math.max(8, Math.floor(t / 16) * 8) : t >= 32 ? 16 : 8, frame = text ? 0 : 12 * Math.floor(t / 16);
   for (const signs of [world.signs, world.rackSigns]) {
     for (const sign of signs) {
       if (t < 16 && !sign.name && !sign.heads) continue;
+      const change = sign.name && changeAt(r, sign, nowMs);
       if ((sign.y + 2) * t < camY || (sign.y - 1) * t > camY + viewH || (sign.x + sign.w) * t < camX || sign.x * t > camX + viewW) continue;
-      const parts = wording(sign, r, crowd, Math.floor((sign.w * t - frame) / letter));
+      const letters = Math.floor((sign.w * t - frame) / letter), parts = wording(sign, r, crowd, letters);
+      if (change) {
+        const old = cut(change.old, letters - parts[1][0].length);
+        forgeName(ctx, r, sign, parts, old, letter, nowMs - change.since, text);
+      }
       if (parts.length) (text ? textBoard : drawBoard)(ctx, drawer, r, sign.cx, sign.y, sign.w, parts);
     }
   }

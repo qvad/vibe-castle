@@ -78,6 +78,10 @@ In T3 Code, open the right panel of a thread, choose **Browser** and go to `http
 
 Each active project gets a hall near the gate. When a project finishes, its hall goes dark. The next project can use that hall, and the name on the wall changes. A hall stays lit while an agent waits for you or a command runs in the background.
 
+When the name on a hall changes, a smith's hammer strikes the sign three times and forges the new name. With reduced motion turned on, the name changes at once.
+
+![A hammer strikes a hall's sign three times, and the name ASH HAVEN turns into SKY FORGE.](docs/hall-sign.gif)
+
 Every running command has a console of its own, even if one agent runs ten at the same time. If its dwarf stands somewhere else, a number under the console says whose command it is. When all consoles of a hall are in use, the mine is dug further, up to 38 of them.
 
 The bubble over a dwarf shows its number, the instrument it is using, and the size of its context, such as `147K` tokens. The line under it fills up until the agent has to shorten its context: green, yellow from 70% on, red from 90% on. The wall of each hall shows the size of all contexts at work there. If T3 Code does not know how much the model takes, there is a number without a line. For Gemini it knows no size at all, so none is shown.

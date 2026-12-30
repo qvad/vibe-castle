@@ -131,7 +131,7 @@ export class TextDrawer {
       drawG(G.CARAVAN, "orange", car.x - 1, car.y, 0.9);
     }
 
-    drawSigns(ctx, this, r, crowd, true);
+    drawSigns(ctx, this, r, crowd, nowMs, true);
 
     // Dwarves
     const units = [...sim.activeUnits.values()].sort((a, b) => {

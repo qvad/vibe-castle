@@ -50,7 +50,7 @@ One level, seen from above, 84 tiles wide. A river crosses the surface. The road
 
 Project halls start on the south wall of the Great Hall. They stand two to a row, on either side of a four-tile corridor. Each measures 19 × 11 tiles including walls. Rows start 16 tiles apart.
 
-The castle opens another row when a project needs a hall and all the halls are busy. A hall stays lit while agents work, wait for the player or run commands in the background. When fewer rows suffice, projects in the last row can move into dark halls nearer the gate. The name on the wall, the stockpile and the mine belong to the project.
+The castle opens another row when a project needs a hall and all the halls are busy. A hall stays lit while agents work, wait for the player or run commands in the background. When fewer rows suffice, projects in the last row can move into dark halls nearer the gate. The name on the wall, the stockpile and the mine belong to the project. When the name on a hall changes, a smith's hammer strikes the sign three times and forges the new name. With reduced motion turned on, the name changes at once.
 
 The two sides are mirror images. Along the upper wall, from the outside towards the door, stand the machine, forge, library and writing desk. Along the lower wall are the stockpile, garden, stairs to the mine, beds and bell. Furniture and floors identify the workshops without words. A workshop's floor gets a bright edge when someone works there or the pointer is over it. Hold the pointer over a room for 220 ms to read its card. Click or tap to keep the card open, then press `Esc` or tap the same place to close it.
 

@@ -192,7 +192,7 @@ export class TileDrawer {
     };
     stones(true);
 
-    drawSigns(ctx, this, r, crowd);
+    drawSigns(ctx, this, r, crowd, nowMs);
 
     // Who stands farther back is drawn first, and a table hides the feet of those behind it
     const units = unitsInSight(r);

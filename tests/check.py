@@ -678,6 +678,46 @@ def looks(g):
       w.syncProjects(names.map(name => ({ id: name, name, work: 1 })), [], false);
       return names.map(n => w.signs.find(s => s.name && s.hall === n)).map(s => wording(s, { world: w }, { halls: new Map(), shops: new Set(), heads: {} }, s.w * 2 - 2)[0][0]) }""", ["Lighthouse docs", "a-project-with-a-very-long-name-that-does-not-fit-any-wall"])
     check(names[0] == "LIGHTHOUSE DOCS" and names[1] == "A-PROJECT-WITH-A-VERY-LO…", "in graphics a hall has its whole name, as far as its wall goes", names)
+    odd_signs = page.evaluate("""async () => {
+      const { World } = await import('/world.js'), { Renderer } = await import('/render.js'), { drawSigns } = await import('/signs.js');
+      const odd = [];
+      for (const text of [false, true]) {
+        const world = new World(), canvas = document.createElement('canvas'), r = new Renderer(canvas, world);
+        const drawer = text ? r.textDrawer : r.tileDrawer, crowd = { halls: new Map(), heads: {} };
+        const set = (id, name) => world.syncProjects([{id, name}, {id:'b', name:'Pier'}], [], false, new Set([id, 'b']));
+        set('a', 'Iron Keep');
+        const sign = world.signs.find(s => s.name);
+        const paint = (ms, counter = false) => {
+          const t = r.tile;
+          canvas.width = r.viewW = 14*t; canvas.height = r.viewH = 3*t;
+          r.camX = Math.round(sign.cx*t) - 7*t; r.camY = (sign.y - 2)*t;
+          drawSigns(r.ctx, drawer, r, crowd, ms, text);
+          if (!counter) return canvas.toDataURL();
+          const cell = text ? t/2 : Math.min(t/2, 16);
+          return r.ctx.getImageData(7*t, 2*t, 11*cell, t).data.join();
+        };
+        for (const tile of [16, 32, 48]) {
+          r.tile = tile; r.reducedMotion = false;
+          const id = 'c' + tile, name = tile === 32 ? 'Blue Lake' : 'Gold Mine';
+          const first = paint(0), same = paint(200);
+          set(id, name);
+          crowd.halls.set(id, {work:2});
+          const start = paint(300), struck = paint(700), working = paint(700, true);
+          crowd.halls.set(id, {wait:1});
+          const waiting = paint(1000, true), done = paint(1900);
+          set(id, 'Starforge Harbour');
+          paint(2000);
+          const rename = paint(2450), end = paint(3600);
+          r.reducedMotion = true;
+          set(id, name);
+          if (first !== same || start === struck || struck === done || rename === end || done !== paint(3700) ||
+              waiting === working || waiting !== paint(3800, true)) odd.push([text, tile]);
+          crowd.halls.clear();
+        }
+      }
+      return odd;
+    }""")
+    check(not odd_signs, "hall signs change on a new occupant or a rename, keep live counts and respect reduced motion at every zoom", odd_signs)
     # Every dig, every block on the rack and every new limit repaints only its surroundings. The picture must be the same as after painting everything.
     odd_tiles = page.evaluate("""async () => {
       const { World } = await import('/world.js'), { TileDrawer } = await import('/draw_tiles.js'), { TextDrawer } = await import('/draw_text.js');
