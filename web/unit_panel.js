@@ -2,7 +2,7 @@
 import { MODE_LABEL, PROVIDER_COLOR, SKILL_NAME } from "./palette.js";
 import { contextOf, fmtElapsed, fmtTook, labelOf, skillRank } from "./names.js";
 import { askLines, dwarfIcon, el, instIcon, keyBtn, renderCalls, spriteIcon } from "./screens.js";
-import { describeJob } from "./explain.js";
+import { cacheSummary, describeJob, prSummary } from "./explain.js";
 import { tv } from "./tv.js";
 
 export function renderUnitPanel(ui) {
@@ -31,6 +31,17 @@ export function renderUnitPanel(ui) {
     line.append(spriteIcon("sign_scroll", "=", "white", gfx), el("span", `c-${fill.color}`, `Context ${bar}${fill.long}`));
     menuBody.append(line);
   }
+  if (u.branch) menuBody.append(el("div", "row-wrap c-gray", `Workspace: ${u.branch}`));
+  const prLine = prSummary(u.pr);
+  if (prLine) menuBody.append(el("div", `row-wrap c-${prLine.color}`, prLine.text));
+  if (u.plan && u.plan[2] > 0) {
+    const done = Math.min(u.plan[2], u.plan[0]), total = u.plan[2];
+    const pFill = Math.round((done / total) * 8);
+    const pBar = `${"█".repeat(pFill)}${"░".repeat(8 - pFill)}`;
+    menuBody.append(el("div", `row-wrap c-${done >= total ? "green" : "cyan"}`, `Plan ${pBar} ${done}/${total} steps`));
+  }
+  const cacheLine = cacheSummary(u.cache, sim.simTime);
+  if (cacheLine) menuBody.append(el("div", `row-wrap c-${cacheLine.color}`, cacheLine.text));
   if (u.mode && MODE_LABEL[u.mode]) menuBody.append(el("div", "row-wrap c-white", `Permissions: ${MODE_LABEL[u.mode]}`));
   if (u.blocks > 0) menuBody.append(el("div", "c-red", `Refused calls: ${u.blocks}`));
 

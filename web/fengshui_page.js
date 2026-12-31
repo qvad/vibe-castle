@@ -17,7 +17,7 @@ const heat = { cold: "Cold forge", embers: "Embers", forge: "Lit forge", hearth:
 let active, change, paused = reduced.matches, frame, lastPaint = 0;
 
 function draw(now = performance.now()) {
-  if (change && (paused || now - change.since >= 1500)) change = null;
+  if (change && (paused || now - change.since >= 3600)) change = null;
   show(ctx, active.room, paused ? 0 : now, change, paths.checked);
   lastPaint = now;
 }

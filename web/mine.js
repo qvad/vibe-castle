@@ -25,6 +25,7 @@ const grid = ({ side, bounds }) => ({ X: (c, w = 1) => side === "left" ? 22 + c 
 /** The stairs, and the light of every lantern that this mine may get one day. */
 export function buildMine(world, hall, digs) {
   const { X, Y } = grid(hall), { col, row, h } = HALL.stairs, x = X(col, 3);
+  hall.stairsX = x;
   furnish(world, "stairs", x, Y(row));
   for (let r = row; r < row + h; r++) {
     for (let i = 0; i < 3; i++) {

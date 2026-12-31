@@ -92,7 +92,7 @@ Each hall arranges its workshops from the lead thread and branch name, with a ma
 
 ![A hammer strikes a hall's sign three times, and the name ASH HAVEN turns into SKY FORGE.](docs/hall-sign.gif)
 
-Other live cues appear as T3 Code reports them: a doorway pennant and crystal for a pull request's CI and review state, warm or cooling light at the desk lantern for prompt cache, step crystals along the desk ledge for active plans, guild sashes and summon beams linking masters to subagents, arcing lanterns on provider handoffs, dripping keg spigots when a provider limit burns down quickly, and a day-and-night sky over the surface with smelter chimney smoke and rain during failures.
+Other live cues appear as T3 Code reports them: a doorway pennant and crystal for a pull request's CI and review state, warm or cooling light at the desk lantern for prompt cache, step crystals along the desk ledge for active plans, guild sashes and summon beams linking masters to subagents, arcing lanterns on provider handoffs, swirling parchment scrolls that bind into a tome when context compacts, crates carried to the stockpile rack on checkpoints, dripping keg spigots when a provider limit burns down quickly, an arch of crystals in the Great Hall for linked environments, rolling ore carts and stairhead status lanterns in active mines, resting dwarves clinking tankards or warming hands in the Great Hall, and a day-and-night sky over the surface with smelter chimney smoke and rain during failures. The agent detail panel shows workspace branch, pull request status, plan progress and prompt-cache state alongside the context bar.
 
 You can also try hall layouts on their own at `http://localhost:8437/fengshui.html` (sample data only).
 

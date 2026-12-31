@@ -702,16 +702,16 @@ def looks(g):
           const first = paint(0), same = paint(200);
           set(id, name);
           crowd.halls.set(id, {work:2});
-          const start = paint(300), struck = paint(700), working = paint(700, true);
+          const start = paint(300), struck = paint(1200), working = paint(1200, true);
           crowd.halls.set(id, {wait:1});
-          const waiting = paint(1000, true), done = paint(1900);
+          const waiting = paint(1800, true), done = paint(4600);
           set(id, 'Starforge Harbour');
-          paint(2000);
-          const rename = paint(2450), end = paint(3600);
+          paint(4700);
+          const rename = paint(5600), end = paint(9200);
           r.reducedMotion = true;
           set(id, name);
-          if (first !== same || start === struck || struck === done || rename === end || done !== paint(3700) ||
-              waiting === working || waiting !== paint(3800, true)) odd.push([text, tile]);
+          if (first !== same || start === struck || struck === done || rename === end || done !== paint(9300) ||
+              waiting === working || waiting !== paint(9400, true)) odd.push([text, tile]);
           crowd.halls.clear();
         }
       }
@@ -1795,7 +1795,7 @@ def rooms(g):
     }"""):
         check(ok, name)
     for name, ok in page.evaluate("""async () => {
-      const [{ World }, { Simulation }, { setPath }, { census, wording }, { ROOMS, WORKSHOPS }, { SPRITES }, { Builders }] =
+      const [{ World }, { Simulation }, { setPath }, { census, wording }, { ROOMS, WORKSHOPS, describeTarget, pickHoverTarget }, { SPRITES }, { Builders }] =
         await Promise.all(['world', 'sim', 'path', 'signs', 'explain', 'sprites', 'builders'].map(m => import(`/${m}.js`)));
       const world = new World(), sim = new Simulation(world), state = await (await fetch('/api/state')).json();
       state.units.forEach((u, n) => { if (u.status === 'done' && n % 2) Object.assign(u, { status: 'working', job: null }); });
@@ -1807,6 +1807,12 @@ def rooms(g):
       world.syncHallMetrics(new Map([[firstId, { seed: (firstInfo.seed || firstId) + '::reforged-workspace', context: 240000, lines: 1100 }]]));
       builders.sync(world, sim, 2000, false);
       const reforgeBuilds = builders.active.has(firstId) && builders.active.get(firstId).workers.length === 4;
+      const compUnit = [...sim.liveUnits.values()].find(u => u.status === 'working' && u.ctx && u.ctx[0] >= 30000);
+      if (compUnit) sim.applyContext({ [compUnit.id]: [Math.floor(compUnit.ctx[0] * 0.4), compUnit.ctx[1], compUnit.ctx[2]] });
+      const compacted = Boolean(compUnit) && sim.compactions.length === 1 && sim.liveLog.some(l => l.text.includes('binds its scrolls'));
+      const portalTarget = pickHoverTarget(world, sim, 41, 14);
+      const portalCard = describeTarget(world, sim, portalTarget);
+      const portalOk = portalTarget?.type === 'portal' && portalCard?.title === 'LINKED ENVIRONMENTS' && portalCard.lines.some(l => l.text.includes('Studio'));
       const halls = [...world.halls.values()], floors = id => world.floors.filter(a => a.hall === id), indoors = WORKSHOPS.filter(k => k !== 'mine');
       for (const h of halls) for (let n = 0; n < 40; n++) world.terminals.claim(h.id, `${h.id}-${n}`, h.id);   // every mine is dug as far as it goes
       const plan = h => floors(h.id).map(a => [a.kind, h.bounds.x < 42 ? a.x : 84 - a.x - a.w, a.y - h.bounds.y, a.w, a.h, a.edge, a.ink].join()).join('|');
@@ -1819,6 +1825,7 @@ def rooms(g):
       const known = new Set([...WORKSHOPS, ...ROOMS, 'hall', 'corridor', 'surface', undefined, null, '']);
       return Object.entries({
         "halls get distinct lawful feng-shui layouts and builders reforge on workspace change": halls.length > 3 && new Set(halls.map(plan)).size > 1 && initialBuilds === 0 && reforgeBuilds,
+        "context compaction triggers scroll-binding ritual and Great Hall portal describes linked machines": compacted && portalOk,
         "every workshop has a floor and a bright edge of its own": kinds.length === indoors.length && indoors.every(k => kinds.includes(k)) && new Set(looks).size === kinds.length && looks.every(l => SPRITES[l]),
         "every place at work can be reached from the door, also in a mine dug to its end": spots.length > halls.length * 50 && !lost.length,
         "the first three at work stand on the floor of their workshop": first.length > halls.length * 14 && inside.length === first.length,

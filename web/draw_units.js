@@ -1,9 +1,98 @@
-// The dwarves in the graphics look, living workshop animations, the guard and bars beside one who waits, and bubbles.
+// The dwarves in the graphics look, living workshop animations, social life, reforge choreography, guard/bars, and bubbles.
 import { PAL } from "./palette.js";
 import { drawBubbles, makeBubbleItem } from "./bubbles.js";
 import { swarmColor } from "./hall_fx.js";
 
 const PROVIDERS = ["claude", "codex", "gemini", "local"];
+const CRATE_COLORS = ["#d27d2c", "#597dce", "#6daa2c", "#dad45e", "#d2aa99"];
+const ease = t => t * t * (3 - 2 * t);
+const clamp01 = v => Math.max(0, Math.min(1, v));
+
+function isVeteran(u) {
+  return !u.parent && ((u.ctx && u.ctx[0] >= 100000) || (u.lines || 0) >= 500 || (u.n?.edit || 0) >= 25);
+}
+
+/** Visual-only runner step-aside offset when a dwarf's hall is mid-full-reforge so occupants watch the masons. */
+function reforgeDrawPos(r, u, nowMs) {
+  if (r.reducedMotion || u.path.length || u.status === "waiting" || !r.builders) return { x: u.x, y: u.y, watching: false };
+  const job = r.builders.active.get(u.project);
+  if (!job || job.kind !== "full") return { x: u.x, y: u.y, watching: false };
+  const b = job.bounds;
+  if (u.x <= b.x || u.x >= b.x + b.w - 1 || u.y <= b.y || u.y >= b.y + b.h - 1) return { x: u.x, y: u.y, watching: false };
+  const runnerY = b.y + 5.08;
+  if (Math.abs(u.y - runnerY) < 0.7) return { x: u.x, y: u.y, watching: true };
+  const p = clamp01((nowMs - job.since) / job.dur);
+  const k = p < 0.16 ? ease(p / 0.16) : p > 0.80 ? ease((1 - p) / 0.20) : 1;
+  return { x: u.x, y: u.y + (runnerY - u.y) * k, watching: k > 0.35 };
+}
+
+function drawVeteranTrim(ctx, px, py, u) {
+  ctx.save();
+  ctx.translate(px, py);
+  ctx.scale(u, u);
+  ctx.fillStyle = "#140c1c";
+  ctx.fillRect(5, 0, 6, 2);
+  ctx.fillStyle = PAL.yellow;
+  ctx.fillRect(6, 0, 4, 1);
+  ctx.fillStyle = "#fff6c8";
+  ctx.fillRect(7, 0, 2, 1);
+  ctx.restore();
+}
+
+function drawCarriedCrate(ctx, px, py, u, salt, bob) {
+  const col = CRATE_COLORS[salt % CRATE_COLORS.length];
+  ctx.save();
+  ctx.translate(px, py + Math.round((-5 + bob) * u));
+  ctx.scale(u, u);
+  ctx.fillStyle = "#140c1c";
+  ctx.fillRect(3, 0, 10, 7);
+  ctx.fillStyle = col;
+  ctx.fillRect(4, 1, 8, 5);
+  ctx.fillStyle = "#f2d8a0";
+  ctx.fillRect(4, 1, 8, 1);
+  ctx.fillStyle = "#854c30";
+  ctx.fillRect(4, 3, 8, 1);
+  ctx.fillRect(7, 1, 2, 5);
+  ctx.restore();
+}
+
+function drawTankard(ctx, px, py, u, facing, raised, clink) {
+  const hx = facing < 0 ? 1 : 12;
+  const hy = raised ? 6 : 9;
+  ctx.save();
+  ctx.translate(px, py);
+  ctx.scale(u, u);
+  ctx.fillStyle = "#140c1c";
+  ctx.fillRect(hx - 1, hy - 1, 5, 6);
+  ctx.fillStyle = "#d27d2c";
+  ctx.fillRect(hx, hy, 3, 4);
+  ctx.fillStyle = "#fff6c8";
+  ctx.fillRect(hx, hy - 1, 3, 1); // foam head
+  ctx.fillStyle = PAL.yellow;
+  ctx.fillRect(hx, hy + 2, 3, 1); // brass band
+  if (clink) {
+    const cx = facing < 0 ? 0 : 15;
+    ctx.fillStyle = "#fff6c8";
+    ctx.fillRect(cx, hy - 3, 2, 2);
+    ctx.fillStyle = PAL.yellow;
+    ctx.fillRect(cx - 1, hy - 2, 1, 1);
+    ctx.fillRect(cx + 2, hy - 2, 1, 1);
+  }
+  ctx.restore();
+}
+
+function drawHearthWarm(ctx, px, py, u, tick) {
+  ctx.save();
+  ctx.translate(px, py);
+  ctx.scale(u, u);
+  const glow = (tick & 3) < 2;
+  ctx.fillStyle = glow ? "#f2944666" : "#ffdf5555";
+  ctx.fillRect(4, 7, 8, 4);
+  ctx.fillStyle = glow ? PAL.yellow : PAL.orange;
+  ctx.fillRect(6 + (tick & 1), 8, 2, 1);
+  ctx.fillRect(9 - (tick & 1), 9, 2, 1);
+  ctx.restore();
+}
 
 export function unitsInSight({ sim, tile: t, camX, camY, viewW, viewH }) {
   return [...sim.activeUnits.values()].filter(u => {
@@ -115,8 +204,9 @@ export function drawDwarf(ctx, drawer, r, u, nowMs, allUnits = null) {
   const { world, sim, tile: t, camX, camY, reducedMotion } = r, sc = t / 16;
   const anim = reducedMotion ? 0 : Math.floor(nowMs / 380), blinkOn = reducedMotion || Math.floor(nowMs / 420) % 2 === 0;
   const tick = reducedMotion ? 0 : Math.floor(nowMs / 120);
-  const px = Math.round(u.x * t - camX), py = Math.round(u.y * t - camY);
-  const prov = PROVIDERS.includes(u.provider) ? u.provider : "other", bed = bedOf(world, u);
+  const pos = reforgeDrawPos(r, u, nowMs);
+  const px = Math.round(pos.x * t - camX), py = Math.round(pos.y * t - camY);
+  const prov = PROVIDERS.includes(u.provider) ? u.provider : "other", bed = pos.watching ? undefined : bedOf(world, u);
 
   if (u.status === "waiting" && !u.path.length && sim.isPermissionWait(u)) {
     const dir = doorSide(world, u);
@@ -130,11 +220,12 @@ export function drawDwarf(ctx, drawer, r, u, nowMs, allUnits = null) {
   if (bed !== undefined) {
     drawer._spr(ctx, u.status === "failed" ? `fail_${prov}` : `sleep_${prov}`, 0, px, py + Math.round(bed * t / 16), t);
   } else {
-    const workingHere = !u.path.length && sim.stillWorks(u) && u.status !== "waiting" && !(u.blockEffect && u.blockEffect.until > sim.simTime);
-    const room = workingHere ? world.getRoom(Math.round(u.x), Math.round(u.y)) : null;
-    const job = workingHere ? sim.jobOf(u) : null;
-    const reading = room?.kind === "library" && (!job || job.k === "read");
-    const searching = room?.kind === "library" && job?.k === "search";
+    const workingHere = !pos.watching && !u.path.length && sim.stillWorks(u) && u.status !== "waiting" && !(u.blockEffect && u.blockEffect.until > sim.simTime);
+    const room = !u.path.length ? world.getRoom(Math.round(u.x), Math.round(u.y)) : null;
+    const job = sim.jobOf(u);
+    const reading = workingHere && room?.kind === "library" && (!job || job.k === "read");
+    const searching = workingHere && room?.kind === "library" && job?.k === "search";
+    const salt = u.id.charCodeAt(u.id.length - 1) || 0;
 
     if (u.status === "waiting") {
       ctx.globalAlpha = blinkOn ? 0.35 : 0.16;
@@ -151,6 +242,14 @@ export function drawDwarf(ctx, drawer, r, u, nowMs, allUnits = null) {
     const frame = u.path.length && !reducedMotion ? Math.floor(nowMs / 240) : anim;
     drawer._spr(ctx, `${u.parent ? "app" : "dwarf"}_${prov}`, frame, px, py, t, u.facing < 0, u.status === "stopped" ? 0.55 : 1);
 
+    // Veteran gold cap trim for deep-context or high-output dwarves
+    if (isVeteran(u)) drawVeteranTrim(ctx, px, py, sc);
+
+    // Checkpoint crate carried overhead while delivering to stockpile
+    if (job?.k === "store" && u.status !== "waiting") {
+      drawCarriedCrate(ctx, px, py, sc, salt, u.path.length && !reducedMotion ? (frame & 1) : 0);
+    }
+
     // Master/subagent guild sash badge
     const sash = allUnits ? swarmColor(u, allUnits) : null;
     if (sash) {
@@ -161,9 +260,22 @@ export function drawDwarf(ctx, drawer, r, u, nowMs, allUnits = null) {
       ctx.fillRect(Math.round(px + 2 * sc), Math.round(py + 7 * sc), Math.max(2, Math.round(2 * sc)), Math.max(2, Math.round(2 * sc)));
     }
 
+    // Great Hall social life (warming hands by the hearth or clinking tankards at feast tables)
+    if (!pos.watching && !workingHere && !u.path.length && u.status === "done" && room?.kind === "great") {
+      const ry = Math.round(u.y);
+      if (ry <= 17) {
+        drawHearthWarm(ctx, px, py, sc, tick + salt);
+      } else if (ry === 19 || ry === 21) {
+        const buddy = allUnits && allUnits.find(o => o.id !== u.id && o.status === "done" && !o.path.length && Math.round(o.y) === ry && Math.abs(o.x - u.x) <= 1.6);
+        const phase = reducedMotion ? 0 : Math.floor((nowMs + (buddy ? Math.min(salt, buddy.id.charCodeAt(buddy.id.length - 1) || 0) : salt) * 410) / 480) % 10;
+        const raised = !reducedMotion && (phase === 1 || phase === 2);
+        const dir = buddy ? (buddy.x >= u.x ? 1 : -1) : u.facing;
+        drawTankard(ctx, px, py, sc, dir, raised, raised && Boolean(buddy) && phase === 1);
+      }
+    }
+
     // Living crew workshop props
     if (workingHere && room) {
-      const salt = u.id.charCodeAt(u.id.length - 1) || 0;
       if (reading) {
         drawLectern(ctx, px, py, sc, reducedMotion ? 10 : (tick + salt * 3) % 23);
       } else if (searching) {

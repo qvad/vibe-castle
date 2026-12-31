@@ -157,7 +157,10 @@ export function pickHoverTarget(world, sim, tx, ty, dwarf = null) {
   if (dwarf) return { type: "dwarf", unit: dwarf, room: world.getRoom(tx, ty) };
   if (!world.inBounds(tx, ty)) return null;
 
-  // 1. Places that the world names itself
+  // 1. Places that the world names itself (plus Great Hall linked-environment portal when links exist)
+  if ((sim.environments || []).length && tx >= 40 && tx <= 43 && ty >= 13 && ty <= 15) {
+    return { type: "portal", kind: "portal", room: { kind: "great" } };
+  }
   for (const p of (world.places || [])) {
     if (inRect(tx, ty, p)) return { type: "place", kind: p.id, room: world.getRoom(tx, ty) };
   }
@@ -178,7 +181,7 @@ export function pickHoverTarget(world, sim, tx, ty, dwarf = null) {
   return null;
 }
 
-function prSummary(pr) {
+export function prSummary(pr) {
   if (!pr) return null;
   const head = pr.draft ? `Draft PR #${pr.n}` : `PR #${pr.n}`;
   const diff = (pr.add || pr.del) ? ` +${pr.add} -${pr.del}` : "";
@@ -191,10 +194,29 @@ function prSummary(pr) {
   return { text: `${head}${diff}${state ? ` · ${state}` : ""}`, color };
 }
 
+export function cacheSummary(cache, simTime) {
+  if (!cache) return null;
+  const left = cache[1] ? cache[1] - simTime : null;
+  const warm = cache[0] >= 0.25 && (left == null || left > 0);
+  const state = !warm ? "cooled" : left == null ? "warm" : left < 60000 ? `cooling (${fmtElapsed(left)} left)` : `warm (${fmtElapsed(left)} left)`;
+  return { text: `Cache: ${state}`, color: !warm ? "gray" : left != null && left < 60000 ? "cyan" : "yellow" };
+}
+
 /** Builds { title, titleColor, lines: [{ text, color }] } with live numbers for a hover target. */
 export function describeTarget(world, sim, target, numbers = null) {
   if (!target) return null;
   const units = [...sim.activeUnits.values()];
+
+  if (target.type === "portal") {
+    const envs = sim.environments || [];
+    const statusLabel = { linked: "Linked", error: "Last connection failed", expired: "Link expired" };
+    const lines = envs.slice(0, 6).map(e => ({
+      text: `${e.name}: ${statusLabel[e.status] || e.status}${e.status === "linked" ? ` · ${e.working} working` : ""}`,
+      color: e.status === "error" ? "red" : e.status === "expired" ? "gray" : e.working > 0 ? "cyan" : "green",
+    }));
+    lines.push({ text: "Press V or select the castle name to switch.", color: "gray" });
+    return { title: "LINKED ENVIRONMENTS", titleColor: "cyan", lines };
+  }
 
   if (target.type === "dwarf") {
     const u = target.unit;
@@ -211,12 +233,8 @@ export function describeTarget(world, sim, target, numbers = null) {
     }
     const fill = contextOf(u.ctx);
     if (fill) lines.push({ text: `Context: ${fill.long}`, color: fill.color });
-    if (u.cache) {
-      const left = u.cache[1] ? u.cache[1] - sim.simTime : null;
-      const warm = u.cache[0] >= 0.25 && (left == null || left > 0);
-      const state = !warm ? "cooled" : left == null ? "warm" : left < 60000 ? `cooling (${fmtElapsed(left)} left)` : `warm (${fmtElapsed(left)} left)`;
-      lines.push({ text: `Cache: ${state}`, color: !warm ? "gray" : left != null && left < 60000 ? "cyan" : "yellow" });
-    }
+    const cacheLine = cacheSummary(u.cache, sim.simTime);
+    if (cacheLine) lines.push(cacheLine);
     if (u.plan && u.plan[2] > 0) lines.push({ text: `Plan: ${u.plan[0]}/${u.plan[2]} steps done`, color: u.plan[0] >= u.plan[2] ? "green" : "cyan" });
     const prLine = prSummary(u.pr);
     if (prLine) lines.push(prLine);

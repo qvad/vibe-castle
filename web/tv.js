@@ -160,10 +160,11 @@ let ear, mouth;
 /** An LG TV asks before its screen saver starts and waits three seconds for a no. It takes the no only from the page that wanted to be asked. */
 function keepAwake(alive) {
   if (!window.PalmServiceBridge) return;   // any other screen
+  const clientName = `vibe-castle-${Date.now().toString(36)}`;
   const call = (method, message, heard) => {
     const line = new window.PalmServiceBridge();
     line.onservicecallback = heard;
-    line.call(`luna://com.webos.service.tvpower/power/${method}`, JSON.stringify({ clientName: "vibe-castle", ...message }));
+    line.call(`luna://com.webos.service.tvpower/power/${method}`, JSON.stringify({ clientName, ...message }));
     return line;
   };
   ear = call("registerScreenSaverRequest", { subscribe: true }, text => {
@@ -171,6 +172,12 @@ function keepAwake(alive) {
     try { asked = JSON.parse(text); } catch { /* not a question */ }
     if (asked.timestamp) mouth = call("responseScreenSaverRequest", { ack: !alive(), timestamp: asked.timestamp }, () => {});
   });
+  const drop = () => {
+    try { ear?.cancel?.(); } catch {}
+    try { mouth?.cancel?.(); } catch {}
+  };
+  addEventListener("pagehide", drop);
+  addEventListener("beforeunload", drop);
 }
 
 export function installTV(actions, calm, renderer, screens, ui, sound) {

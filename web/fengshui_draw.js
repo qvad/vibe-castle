@@ -209,7 +209,7 @@ function paths(ctx, { desk, aisle }) {
 // Each blow advances a bright edge across a third of the hall. Composite into
 // the room picture so another switch can start at the last visible frame.
 function reforge(picture, old, ms) {
-  const ctx = picture.getContext("2d"), beat = Math.max(0, (ms - 240) / 360);
+  const ctx = picture.getContext("2d"), beat = Math.max(0, (ms - 450) / 900);
   if (beat >= 3) return;
   const hit = Math.floor(beat), f = beat - hit;
   const edge = U * Math.round((hit + 1 - (1 - f) ** 2) * W / (3 * U));
@@ -268,7 +268,7 @@ export function show(ctx, room, now, change, routes) {
   const cx = BOX.w / 2;
   if (change) {
     const ms = now - change.since;
-    forgeName(ctx, view, { cx, y: 0 }, parts, label(change.name), 16, ms, false);
+    forgeName(ctx, view, { cx, y: 0 }, parts, label(change.name), 16, ms, false, { first: 450, beat: 900 });
   } else if (routes) paths(ctx, room.plan);
   drawBoard(ctx, drawer, view, cx, 0, BOX.w - 1, parts);
 }

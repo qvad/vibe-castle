@@ -1,5 +1,5 @@
-import { BY_LABEL, SKILL_NAME, inferInstrument } from "./palette.js";
-import { dwarfName, refusalText, skillRank } from "./names.js";
+import { BY_LABEL, PROVIDER_COLOR, SKILL_NAME, inferInstrument } from "./palette.js";
+import { dwarfName, fmtTokens, refusalText, skillRank } from "./names.js";
 import { chooseTarget, place, routeUnit, setPath, takenSpots } from "./path.js";
 import { commandKey, syncTerminals } from "./terminals.js";
 import { createReplay, seekReplay, stepReplay } from "./replay.js";
@@ -27,8 +27,8 @@ export class Simulation {
     this.totals = {}; this.tools = []; this.refused = []; this.blocksToday = 0;
     this.machine = undefined;   // the last reading of the computer; null: it cannot be read now; undefined: nobody told of a computer
     this.liveLog = []; this.replayLog = []; this.particles = []; this.flashes = []; this.stones = [];
-    this.beams = []; this.handoffs = []; this.merges = [];
-    this._lastCaveInAt = 0; this._caravanAnnounced = ""; this._depotArrivalUntil = 0;
+    this.beams = []; this.handoffs = []; this.merges = []; this.compactions = [];
+    this._lastCaveInAt = 0; this._caravanAnnounced = ""; this._depotArrivalUntil = 0; this._nextSocialAt = 0;
     world.terminals.onDig = (_, list) => {
       for (const c of list) this._spawnChips(c.x + 0.5, c.y + 0.5, "dyellow", 6);
     };
@@ -201,6 +201,7 @@ export class Simulation {
         if (!initial) this._announceArrival(u);
       } else {
         const oldSt = u.status, oldJob = u.job, oldProject = u.project;
+        if (!initial && raw.ctx) this._checkCompaction(u, raw.ctx);
         Object.assign(u, {
           parent: raw.parent, project: raw.project, title: raw.title, provider: raw.provider,
           model: raw.model, effort: raw.effort, status: raw.status, since: raw.since, born: raw.born,
@@ -255,7 +256,7 @@ export class Simulation {
       title: raw.title || "", provider: raw.provider || "other", model: raw.model || "", effort: raw.effort || null,
       status: raw.status || "done", since: raw.since || this.now, born: raw.born || this.now, last: raw.last || raw.since || this.now,
       cmds: raw.cmds || [], job: raw.job ? { ...raw.job } : null, n: { ...(raw.n || {}) }, fails: raw.fails || 0, blocks: raw.blocks || 0,
-      ctx: raw.ctx ?? null, cache: raw.cache ?? null, plan: raw.plan ?? null, pr: raw.pr ?? null,
+      ctx: raw.ctx ?? null, _prevCtx: (raw.ctx && raw.ctx[0]) || 0, cache: raw.cache ?? null, plan: raw.plan ?? null, pr: raw.pr ?? null,
       branch: raw.branch ?? null, lines: raw.lines || 0,
       link: raw.link || null, mode: raw.mode ?? null, ask: raw.ask || null,
       x: this.world.gateSpot.x, y: this.world.gateSpot.y, path: [], speed: 12, facing: 1,
@@ -312,10 +313,31 @@ export class Simulation {
     this.applyEvents(queued);
   }
 
+  /** Detect sharp context drop (compaction) and trigger a library scroll-binding ritual. */
+  _checkCompaction(u, nextCtx) {
+    const cur = (nextCtx && nextCtx[0]) || 0;
+    const prev = u._prevCtx || (u.ctx && u.ctx[0]) || 0;
+    if (cur > 0) u._prevCtx = cur;
+    if (this.mode !== "live" || prev < 30000 || cur <= 0 || cur > prev * 0.72) return;
+    const hall = this.world.halls.get(u.project);
+    const sx = hall?.libBox ? hall.libBox.x + hall.libBox.w / 2 - 0.5 : u.x;
+    const sy = hall?.libBox ? hall.libBox.y + 1.8 : u.y;
+    const tx = hall?.stock ? hall.stock.x + 1 : sx;
+    const ty = hall?.stock ? hall.stock.y + 0.5 : sy;
+    this.compactions.push({ x: sx, y: sy, tx, ty, color: PROVIDER_COLOR[u.provider] || "cyan", ttl: 4.2, maxTtl: 4.2 });
+    this.addLog(`${u.name} binds its scrolls in ${this.projectName(u.project)} (${fmtTokens(prev)} -> ${fmtTokens(cur)}).`, "cyan", this.simTime);
+    this.onCue("store", u, 0.7);
+  }
+
   /** The context of the agents at work. It grows with every call. Who works and is missing here has none that is known, as after a change of the model. */
   applyContext(sizes) {
     if (this.held) return;
-    for (const [id, u] of this.liveUnits) if (sizes[id] || u.status === "working" || u.status === "waiting") u.ctx = sizes[id] || null;
+    for (const [id, u] of this.liveUnits) {
+      if (sizes[id] || u.status === "working" || u.status === "waiting") {
+        if (sizes[id]) this._checkCompaction(u, sizes[id]);
+        u.ctx = sizes[id] || null;
+      }
+    }
     if (this.world.syncHallMetrics(this.hallMetrics())) {
       const before = this.world.projectOrder;
       for (const u of this.activeUnits.values()) { this._syncUnitConsole(u); this._resettle(u, before); }
@@ -370,7 +392,7 @@ export class Simulation {
         const hall = this.world.halls.get(u.project);
         const from = src && src !== u ? src : (hall ? hall.doorPos : this.world.gateSpot);
         if (ev.s) u.provider = ev.s;
-        this.handoffs.push({ fx: from.x, fy: from.y, tx: u.x, ty: u.y, toId: u.id, fromProv: ev.l || "other", toProv: ev.s || u.provider, ttl: 1.45, maxTtl: 1.45 });
+        this.handoffs.push({ fx: from.x, fy: from.y, tx: u.x, ty: u.y, toId: u.id, fromProv: ev.l || "other", toProv: ev.s || u.provider, ttl: 3.4, maxTtl: 3.4 });
         this.addLog(`${u.name} hands context over (${ev.l || "agent"} -> ${ev.s || u.provider}) in ${this.projectName(u.project)}.`, "cyan", ev.t);
         this.onCue("handoff", u);
         continue;
@@ -379,7 +401,7 @@ export class Simulation {
         if (u.pr) u.pr = { ...u.pr, state: "merged" };
         const hall = this.world.halls.get(u.project);
         const pos = hall ? { x: hall.bounds.x + hall.bounds.w / 2, y: hall.bounds.y + 4 } : { x: u.x, y: u.y };
-        this.merges.push({ x: pos.x, y: pos.y, label: ev.l || "PR", ttl: 2.8, maxTtl: 2.8 });
+        this.merges.push({ x: pos.x, y: pos.y, label: ev.l || "PR", ttl: 5.0, maxTtl: 5.0 });
         this._spawnChips(pos.x, pos.y, "yellow", 10);
         this.addLog(`${ev.l || "Pull request"} merged in ${this.projectName(u.project)}!`, "green", ev.t);
         this.onCue("merge", u);
@@ -426,7 +448,7 @@ export class Simulation {
         if (ev.k === "recruit") {
           this.addLog(`${u.name} rings the bell in ${this.projectName(u.project)} to start a subagent.`, "yellow", ev.t);
           const hall = this.world.halls.get(u.project), bell = hall?.bellBox;
-          this.beams.push({ fx: bell ? bell.x + 1 : u.x, fy: bell ? bell.y + 1 : u.y, tx: this.world.gateSpot.x, ty: this.world.gateSpot.y, ttl: 1.15, maxTtl: 1.15 });
+          this.beams.push({ fx: bell ? bell.x + 1 : u.x, fy: bell ? bell.y + 1 : u.y, tx: this.world.gateSpot.x, ty: this.world.gateSpot.y, ttl: 2.8, maxTtl: 2.8 });
         }
         if (ev.k === "wait") this.addLog(`${u.name} waits for work it left running in ${this.projectName(u.project)}: ${ev.l}.`, "cyan", ev.t);
         this._syncUnitConsole(u);
@@ -551,6 +573,23 @@ export class Simulation {
           if (u.status === "done") routeUnit(this, u);
         }
       }
+      if (!this._nextSocialAt) this._nextSocialAt = this.now + 20000;
+      if (dtSec < 0.25 && this.now >= this._nextSocialAt && this.world.greatSpots.length > 4) {
+        this._nextSocialAt = this.now + 22000 + Math.floor(Math.random() * 12000);
+        const idlers = [...this.liveUnits.values()].filter(u =>
+          u.status === "done" && !u.path.length && !u.acts.length && !u.cmds.length
+          && this.world.getRoom(Math.round(u.x), Math.round(u.y))?.kind === "great");
+        if (idlers.length) {
+          const u = idlers[Math.floor(Math.random() * idlers.length)];
+          const taken = takenSpots(this.liveUnits, u.id);
+          const open = this.world.greatSpots.filter(s => !taken.has(`${s.x},${s.y}`) && (s.x !== Math.round(u.x) || s.y !== Math.round(u.y)));
+          if (open.length) {
+            const spot = open[Math.floor(Math.random() * Math.min(open.length, 16))];
+            u.face = spot.face || 0;
+            setPath(this.world, u, spot);
+          }
+        }
+      }
     } else if (this.replay) {
       stepReplay(this, dtSec);
     }
@@ -600,7 +639,7 @@ export class Simulation {
       f.ttl -= dtSec;
       if (f.ttl <= 0) this.flashes.splice(i, 1);
     }
-    for (const list of [this.beams, this.handoffs, this.merges]) {
+    for (const list of [this.beams, this.handoffs, this.merges, this.compactions]) {
       for (let i = list.length - 1; i >= 0; i--) {
         list[i].ttl -= dtSec;
         if (list[i].ttl <= 0) list.splice(i, 1);
@@ -624,13 +663,13 @@ export class Simulation {
     if (this.particles.length > 60) return;
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2, sp = 1.6 + Math.random() * 2.4;
-      this.particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, glyph: Math.random() < 0.5 ? 250 : 42, color, ttl: 0.42, maxTtl: 0.42 });
+      this.particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, glyph: Math.random() < 0.5 ? 250 : 42, color, ttl: 0.95, maxTtl: 0.95 });
     }
   }
   /** Stones fall over a terminal, or over the dwarf if there is none. */
   _spawnCaveIn({ x, y, w = 1, h = 1 }) {
     this._lastCaveInAt = this.simTime;
-    this.flashes.push({ x: x + (w - 1) / 2, y: y + (h - 1) / 2, color: "red", ttl: 0.9, maxTtl: 0.9 });
+    this.flashes.push({ x: x + (w - 1) / 2, y: y + (h - 1) / 2, color: "red", ttl: 1.35, maxTtl: 1.35 });
     this.stones = [...this.stones, ...rockfall({ x, y, w, h })].slice(-120);
   }
   caravanPosition() {

@@ -84,9 +84,11 @@ function changeAt(r, sign, nowMs) {
     entry = { label, old: entry?.label, since: nowMs };
     r.signNames.set(slot, entry);
   }
-  if (entry.old && (r.reducedMotion || nowMs - entry.since >= 1500)) entry.old = null;
+  if (entry.old && (r.reducedMotion || nowMs - entry.since >= 4100)) entry.old = null;
   return entry.old ? entry : null;
 }
+
+const SIGN_TIMING = { first: 650, beat: 1000 };
 
 /** Draws every sign in sight. At the smallest size there is room for the names of the halls and the heads only. */
 export function drawSigns(ctx, drawer, r, crowd, nowMs, text = false) {
@@ -100,7 +102,7 @@ export function drawSigns(ctx, drawer, r, crowd, nowMs, text = false) {
       const letters = Math.floor((sign.w * t - frame) / letter), parts = wording(sign, r, crowd, letters);
       if (change) {
         const old = cut(change.old, letters - parts[1][0].length);
-        forgeName(ctx, r, sign, parts, old, letter, nowMs - change.since, text);
+        forgeName(ctx, r, sign, parts, old, letter, nowMs - change.since, text, SIGN_TIMING);
       }
       if (parts.length) (text ? textBoard : drawBoard)(ctx, drawer, r, sign.cx, sign.y, sign.w, parts);
     }

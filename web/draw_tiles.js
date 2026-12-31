@@ -3,8 +3,8 @@ import { G, PAL } from "./palette.js";
 import { SPRITES } from "./sprites.js";
 import { SURFACE_ROWS, drawSurfaceLive, drawSurfaceOver, drawSurfaceStatic } from "./draw_surface.js";
 import { drawDwarf, drawOverheads, unitsInSight } from "./draw_units.js";
-import { drawBuildersGfx } from "./builders.js";
-import { drawHallSignals, drawKegDrips, drawSwarmAndRituals, paintHallHeraldry } from "./hall_fx.js";
+import { drawBuildersGfx, drawBuildersMask } from "./builders.js";
+import { drawHallSignals, drawKegDrips, drawLinkedPortal, drawLivingMines, drawSwarmAndRituals, paintHallHeraldry } from "./hall_fx.js";
 import { HALL_STEP } from "./halls.js";
 import { LightPainter, SHINE_REACH, shineOf } from "./light.js";
 import { RockPainter, isEarth } from "./rock.js";
@@ -134,9 +134,39 @@ export class TileDrawer {
     }
   }
 
+  /** Capture the settled pixels of a hall (including its live sprites) BEFORE refresh() paints a new layout. */
+  snapshotHall(box) {
+    const st = this.still.tile, src = this.still.canvas;
+    if (!st || !src || src.width <= 0 || src.height <= 0) return null;
+    const sx = box.x * st, sy = box.y * st, sw = box.w * st, sh = box.h * st;
+    if (sw <= 0 || sh <= 0) return null;
+    const snap = document.createElement("canvas");
+    snap.width = sw;
+    snap.height = sh;
+    const sctx = snap.getContext("2d");
+    sctx.imageSmoothingEnabled = false;
+    sctx.fillStyle = "#09070d";
+    sctx.fillRect(0, 0, sw, sh);
+    // Copy whatever existed in that rectangle (old hall pixels, or raw bedrock if this row just opened).
+    const cx0 = Math.max(0, sx), cy0 = Math.max(0, sy);
+    const cx1 = Math.min(src.width, sx + sw), cy1 = Math.min(src.height, sy + sh);
+    if (cx1 > cx0 && cy1 > cy0) {
+      sctx.drawImage(src, cx0, cy0, cx1 - cx0, cy1 - cy0, cx0 - sx, cy0 - sy, cx1 - cx0, cy1 - cy0);
+    }
+    const u = st / 16;
+    for (const list of [this.live || [], this.over || []]) {
+      for (const d of list) {
+        if (d.x >= box.x && d.x < box.x + box.w && d.y >= box.y && d.y < box.y + box.h) {
+          this.big(sctx, d.spr, 0, Math.round((d.x - box.x) * st), Math.round((d.y - box.y) * st), u, d.flip);
+        }
+      }
+    }
+    return snap;
+  }
+
   /** Halls where nobody works lie in the dark, and so do their mines. The light goes and comes slowly. */
   _drawDusk(ctx, r, crowd, nowMs) {
-    const { world, tile: t, camX, camY } = r, step = r.reducedMotion ? 1 : Math.min(1, Math.max(0, nowMs - this._then) / 900);
+    const { world, tile: t, camX, camY } = r, step = r.reducedMotion ? 1 : Math.min(1, Math.max(0, nowMs - this._then) / 1800);
     this._then = nowMs;
     for (const { id, side, bounds: b } of world.halls.values()) {
       const slot = world.idx(b.x, b.y);
@@ -157,6 +187,8 @@ export class TileDrawer {
   draw(ctx, r, nowMs) {
     if (!this.ready) return false;
     const { world, sim, tile: t, camX, camY, viewW, viewH, reducedMotion } = r, u = t / 16;
+    // Sync builders BEFORE refresh() overwrites this.still so any changed hall snapshots its old pixels first.
+    if (r.builders) r.builders.sync(world, sim, nowMs, reducedMotion, box => this.snapshotHall(box));
     this.refresh(world, t);
     this.still.show(ctx, r);
 
@@ -165,7 +197,6 @@ export class TileDrawer {
     const crowd = census(world, sim);
     const inSight = (x, y, w = 1, h = 1) => (x + w) * t > camX && (y + h) * t > camY && x * t < camX + viewW && y * t < camY + viewH;
 
-    if (r.builders) r.builders.sync(world, sim, nowMs, reducedMotion);
     drawSurfaceLive(ctx, this, r, nowMs);
 
     // Fires and lamps go out where nobody works, that is their third picture. The machines run while somebody uses them.
@@ -192,6 +223,8 @@ export class TileDrawer {
     for (const d of this.over) if (!lit(d)) stand(d);
     this._drawDusk(ctx, r, crowd, nowMs);
     drawHallSignals(ctx, r, crowd, nowMs);
+    drawLivingMines(ctx, r, nowMs);
+    drawLinkedPortal(ctx, r, nowMs);
     drawKegDrips(ctx, r, nowMs);
 
     const shine = (x, y, color, strength) => {
@@ -220,11 +253,13 @@ export class TileDrawer {
     };
     stones(true);
 
+    if (r.builders) drawBuildersMask(ctx, r, r.builders, nowMs);
     drawSigns(ctx, this, r, crowd, nowMs);
 
     // Who stands farther back is drawn first, and a table hides the feet of those behind it
     const units = unitsInSight(r), allUnits = [...sim.activeUnits.values()];
-    for (const { d, unit } of [...units.map(unit => ({ row: unit.y, unit })), ...this.over.filter(lit).map(d => ({ row: d.row - 0.5, d }))].sort((a, b) => a.row - b.row)) {
+    const shownOver = this.over.filter(d => lit(d) && (!r.builders || r.builders.revealed(d.hall, d.x + 1, nowMs)));
+    for (const { d, unit } of [...units.map(unit => ({ row: unit.y, unit })), ...shownOver.map(d => ({ row: d.row - 0.5, d }))].sort((a, b) => a.row - b.row)) {
       if (d) stand(d); else drawDwarf(ctx, this, r, unit, nowMs, allUnits);
     }
     drawSwarmAndRituals(ctx, r, units, nowMs);
