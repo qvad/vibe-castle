@@ -87,6 +87,7 @@ const feed = new FeedClient({
   },
   onCommands(map) { sim.applyCommands(map); },
   onContext(sizes) { sim.applyContext(sizes); },
+  onMeta(map) { sim.applyMeta(map); },
   onMachine(reading) { sim.machine = reading; },
   onConnection(ok, unread) {
     sim.connected = ok; sim.unread = unread;
@@ -96,7 +97,7 @@ const feed = new FeedClient({
 });
 
 async function refreshConsoles(opened = false) {
-  if (sim.mode !== "live" || (sim.paused && !opened)) return;
+  if (sim.environment || sim.mode !== "live" || (sim.paused && !opened)) return;
   let ids = [], n = 6;
   if (screens.active === "consoles") {
     if (screens.consoleUnitId) { ids = [screens.consoleUnitId]; n = 12; }
@@ -213,6 +214,7 @@ const actions = {
     ui.render(true);
   },
   openScreen(name) {
+    if (sim.environment && !["help", "environments"].includes(name)) return;
     card.hide();
     stopOpening();
     if (screens.active === name && !screens.consoleUnitId) {
@@ -222,6 +224,7 @@ const actions = {
       return;
     }
     screens.active = name;
+    if (name === "environments") screens.envIndex = Math.max(0, sim.environments.indexOf(sim.environment) + 1);
     screens.consoleUnitId = null;
     screens.wallId = null;
     if (name !== "consoles" && name !== "help" && !sim.held) feed.refresh();
@@ -229,6 +232,7 @@ const actions = {
     ui.render(true);
   },
   openSingleConsole(id) {
+    if (sim.environment) return;
     card.hide();
     stopOpening();
     screens.active = "consoles";
@@ -237,6 +241,7 @@ const actions = {
     ui.render(true);
   },
   async openPanel(panel) {
+    if (sim.environment && panel === "legends") return;
     if (panel === "help") { actions.openScreen("help"); return; }
     card.hide();
     stopOpening();

@@ -1,6 +1,9 @@
 // The surface is painted in native 16 px units, then enlarged by whole steps.
 import { drawBoard, drawWorksTiles } from "./works_draw.js";
 import { BANNERS, SLITS, nextTask } from "./surface.js";
+import { PAL } from "./palette.js";
+import { shineOf } from "./light.js";
+import { CHIMNEYS } from "./works.js";
 
 export const SURFACE_ROWS = 13;
 const ink = "#140c1c", plum = "#442434", wood = "#854c30", oak = "#d27d2c";
@@ -249,6 +252,178 @@ function current(rect, time) {
   }
 }
 
+function solar(simTime) {
+  const d = new Date(simTime), h = d.getHours() + d.getMinutes() / 60;
+  const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const dawn = h >= 5 && h <= 8 ? Math.sin(((h - 5) / 3) * Math.PI) : 0;
+  const dusk = h >= 17.5 && h <= 20.5 ? Math.sin(((h - 17.5) / 3) * Math.PI) : 0;
+  const night = h >= 19.5 ? smooth(19.5, 21.0, h) : h <= 6.5 ? 1 - smooth(5.0, 6.5, h) : 0;
+  return { dawn, dusk, night };
+}
+
+function drawSkyTint(ctx, r, nowMs) {
+  const { world, sim, tile: t, camX, camY, reducedMotion } = r;
+  const { dawn, dusk, night } = solar(sim.simTime);
+  const time = reducedMotion ? 0 : nowMs;
+  if (dawn <= 0.04 && dusk <= 0.04 && night <= 0.04) return;
+
+  ctx.save();
+  ctx.translate(-camX, -camY);
+  ctx.scale(t / 16, t / 16);
+  const rect = brush(ctx);
+
+  // Dawn mist, golden-hour dusk glaze, or starry indigo night painted over grass & brook (before works so furnace glow pops).
+  if (dawn > 0.04) {
+    rect(`rgba(242,168,122,${(0.14 * dawn).toFixed(3)})`, 0, 0, 1344, 166);
+    for (let i = 0; i < 6; i++) {
+      const mx = Math.floor((time / 90 + i * 230) % 1344) - 40;
+      const my = 52 + (i % 3) * 10;
+      rect(`rgba(235,230,220,${(0.18 * dawn).toFixed(3)})`, mx, my, 46 + (i % 3) * 14, 3);
+    }
+  }
+  if (dusk > 0.04) {
+    rect(`rgba(218,108,66,${(0.19 * dusk).toFixed(3)})`, 0, 0, 1344, 166);
+    for (let i = 0; i < 14; i++) {
+      const gx = (i * 97 + Math.floor(time / 70)) % 1300;
+      if (gx > 630 && gx < 710) continue;
+      const gy = (gx >= 880 ? 28 : 60 + bend(gx)) + (i % 7);
+      rect(`rgba(245,213,92,${(0.45 * dusk).toFixed(3)})`, gx, gy, 4 + (i % 4), 1);
+    }
+  }
+  if (night > 0.04) {
+    rect(`rgba(14,18,46,${(0.40 * night).toFixed(3)})`, 0, 0, 1344, 166);
+    // Warm mill window glow at night
+    if (world.works) {
+      rect(`rgba(245,213,92,${(0.85 * night).toFixed(3)})`, 49 * 16 + 3, 2 * 16 + 3, 10, 10);
+      rect(`rgba(242,148,70,${(0.28 * night).toFixed(3)})`, 49 * 16 - 2, 3 * 16 + 2, 20, 12);
+    }
+    // Moon & twinkling star reflections in the brook
+    const shimmer = reducedMotion ? 0 : Math.round(Math.sin(time / 340));
+    rect(`rgba(235,230,220,${(0.65 * night).toFixed(3)})`, 216 + shimmer, 68, 5, 4);
+    rect(`rgba(14,18,46,${(0.55 * night).toFixed(3)})`, 218 + shimmer, 68, 3, 3);
+    for (let i = 0; i < 18; i++) {
+      const sx = 24 + ((i * 73) % 1280);
+      if (sx > 632 && sx < 708 || sx > 840 && sx < 886) continue;
+      const sy = (sx >= 880 ? 24 : 56 + bend(sx)) + ((i * 11) % 12);
+      const tw = reducedMotion || ((Math.floor(time / 320) + i * 3) % 5 !== 0);
+      if (tw) rect(`rgba(235,230,220,${(0.55 * night).toFixed(3)})`, sx, sy, 1, 1);
+    }
+    // Surface fireflies over grass and brook
+    if (!reducedMotion) {
+      for (let i = 0; i < 12; i++) {
+        const a = time * 0.001 + i * 1.9;
+        const fx = Math.round(60 + ((i * 113) % 1220) + Math.cos(a) * 14);
+        const fy = Math.round(18 + ((i * 37) % 120) + Math.sin(a * 1.5) * 8);
+        const on = ((Math.floor(time / 220) + i) % 4) < 2;
+        rect(on ? `rgba(255,239,155,${(0.85 * night).toFixed(3)})` : `rgba(242,148,70,${(0.45 * night).toFixed(3)})`, fx, fy, 2, 2);
+      }
+    }
+  }
+  ctx.restore();
+}
+
+function drawWeather(ctx, r, nowMs) {
+  const { world, sim, tile: t, camX, camY, reducedMotion } = r;
+  const { dusk, night } = solar(sim.simTime);
+  const time = reducedMotion ? 0 : nowMs;
+
+  ctx.save();
+  ctx.translate(-camX, -camY);
+  ctx.scale(t / 16, t / 16);
+  const rect = brush(ctx);
+
+  // 1. GPU smelter chimney smoke & hot embers + CPU mill waterwheel spray
+  if (world.works && !reducedMotion) {
+    const gpus = sim.health?.gpus || [];
+    const loads = gpus.filter(g => !g.asleep && g.load != null).map(g => g.load / 100);
+    const avgGpu = loads.length ? loads.reduce((a, b) => a + b, 0) / loads.length : 0.12;
+    const maxTemp = gpus.reduce((m, g) => Math.max(m, g.temp || 0), 0);
+    const hot = avgGpu >= 0.65 || maxTemp >= 75;
+    const puffs = Math.max(2, Math.min(6, Math.round(2 + avgGpu * 4)));
+    for (let c = 0; c < CHIMNEYS.length; c++) {
+      const cx = CHIMNEYS[c] * 16 + 7, cy = 3 * 16;
+      for (let i = 0; i < puffs; i++) {
+        const age = ((time / (1800 - avgGpu * 700)) + i / puffs + c * 0.31) % 1;
+        const sx = cx + Math.round(age * 16 + Math.sin(age * 5 + c + i) * 3);
+        const sy = cy - Math.round(age * (26 + avgGpu * 18));
+        const sz = Math.round(3 + age * 5);
+        rect(`rgba(133,149,161,${((1 - age) * (0.28 + avgGpu * 0.25)).toFixed(3)})`, sx - (sz >> 1), sy - (sz >> 1), sz, sz);
+        if (hot && i % 2 === 0 && age < 0.7) {
+          rect(age < 0.35 ? PAL.yellow : PAL.orange, sx + ((i % 3) - 1) * 2, sy + 2, 2, 2);
+        }
+      }
+    }
+    // Mill waterwheel mist spray when CPU is busy
+    const cpuLoad = (sim.health?.cpu?.load ?? 0) / 100;
+    if (cpuLoad > 0.3) {
+      const drops = Math.min(8, Math.round(cpuLoad * 8));
+      for (let i = 0; i < drops; i++) {
+        const age = ((time / 550) + i / drops) % 1;
+        const sx = 744 + ((i * 7) % 28) + Math.round(age * 6);
+        const sy = 70 - Math.round(Math.sin(age * Math.PI) * (6 + cpuLoad * 8));
+        rect(i % 2 ? white : cyan, sx, sy, 2, 1);
+      }
+    }
+  }
+
+  // 2. Failure rain over the surface (keep smelter interior rows 5..9 clean so furnace seams stay crisp)
+  let failed = 0;
+  for (const u of sim.activeUnits.values()) if (u.status === "failed") failed++;
+  const recentCaveIn = sim._lastCaveInAt && (sim.simTime - sim._lastCaveInAt) < 90000;
+  if (!reducedMotion && (failed >= 2 || recentCaveIn)) {
+    const count = recentCaveIn ? 42 : 24;
+    for (let i = 0; i < count; i++) {
+      const rx = ((i * 79 + Math.floor(time / 12)) % 1344);
+      const ry = ((i * 43 + Math.floor(time / 5)) % 156);
+      if (world.works && rx >= 64 * 16 && ry >= 4 * 16) continue;
+      rect("rgba(154,196,226,0.45)", rx, ry, 1, 5);
+      rect("rgba(154,196,226,0.35)", rx - 1, ry + 5, 1, 4);
+    }
+    // Brook rain ripples
+    for (let i = 0; i < 8; i++) {
+      const age = ((time / 600) + i * 0.13) % 1;
+      const rx = 40 + ((i * 157) % 1240);
+      if (rx > 632 && rx < 708) continue;
+      const ry = (rx >= 880 ? 28 : 60 + bend(rx)) + (i % 9);
+      const rad = Math.round(1 + age * 4);
+      rect(`rgba(222,238,214,${((1 - age) * 0.5).toFixed(3)})`, rx - rad, ry, rad * 2, 1);
+    }
+  }
+
+  // 3. Gate-tower raven (hops or takes brief flight as a caravan approaches)
+  const car = sim.caravanPosition();
+  const excited = car && car.dt < 120000 && !reducedMotion;
+  const rx = 38 * 16 + 5 + (excited ? Math.round(Math.sin(time / 240) * 8) : 0);
+  const ry = 8 * 16 + 1 - (excited ? Math.abs(Math.round(Math.cos(time / 180) * 6)) : 0);
+  rect(ink, rx, ry, 5, 3);
+  rect(iron, rx + 1, ry + 1, 3, 2);
+  rect(PAL.yellow, rx + 4, ry + 1, 1, 1);
+  if (excited && ((Math.floor(time / 140)) & 1)) rect(ink, rx - 2, ry - 2, 3, 2);
+
+  // 4. Freshly unloaded cargo chest on the depot platform when a caravan is at the depot
+  if (car && car.dt <= 0 && car.dt > -45000) {
+    rect(ink, 29 * 16 + 3, 8 * 16 + 3, 10, 8);
+    rect(oak, 29 * 16 + 4, 8 * 16 + 4, 8, 6);
+    rect(PAL.yellow, 29 * 16 + 4, 8 * 16 + 6, 8, 1);
+    rect(PAL.yellow, 29 * 16 + 7, 8 * 16 + 4, 2, 6);
+  }
+
+  ctx.restore();
+
+  // Warm sconce & depot lantern halos at dusk/night (screen space)
+  const glow = Math.max(night, dusk * 0.7);
+  if (glow > 0.08) {
+    const halo = Math.round(3.6 * t);
+    ctx.save();
+    ctx.globalAlpha = 0.34 * glow;
+    const spots = [[33.5, 7.5], [11.5, 11.5], [31.5, 11.5], [38.5, 11.5], [45.5, 11.5], [52.5, 11.5], [72.5, 11.5]];
+    for (const [sx, sy] of spots) {
+      ctx.drawImage(shineOf(PAL.orange), Math.round(sx * t - camX - halo / 2), Math.round(sy * t - camY - halo / 2), halo, halo);
+    }
+    ctx.restore();
+  }
+}
+
 export function drawSurfaceLive(ctx, drawer, r, nowMs) {
   const { sim, tile: t, camX, camY, reducedMotion } = r;
   if (!r.world.towers || camY >= 13 * t) return;
@@ -257,7 +432,9 @@ export function drawSurfaceLive(ctx, drawer, r, nowMs) {
   ctx.scale(t / 16, t / 16);
   current(brush(ctx), reducedMotion ? 0 : nowMs);
   ctx.restore();
+  drawSkyTint(ctx, r, nowMs);
   drawWorksTiles(ctx, drawer, r, nowMs);
+  drawWeather(ctx, r, nowMs);
   const car = sim.caravanPosition();
   if (car) {
     for (const x of [car.x - 1, car.x]) drawer._spr(ctx, "caravan", 0, x * t - camX, car.y * t - camY, t);

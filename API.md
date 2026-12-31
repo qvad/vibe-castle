@@ -35,16 +35,20 @@ If the live reader has had no successful reading for more than 12 seconds, `/api
 
 ```
 {now, cursor, run, demo, music: [file name],
- projects: [{id, name, work, today, active}],
+ projects: [{id, name, work, today, active, lines?, ctx?, seed?, pr?}],
  units: [UNIT with job: JOB|null, cmds?: [COMMAND]],
- limits: [{name, left, resets: time|null, at}], caravans: [{name, next}],
+ limits: [{name, left, resets: time|null, at, burn?, eta?}], caravans: [{name, next}],
  totals: {kind: count, fails, blocks},
  tools: [{x, w, n, fails, blocks, last}],
  refused: [BLOCK], machine: MACHINE|null}
 
 UNIT    = {id, parent: unit id|null, project, title, provider: claude|codex|gemini|local|other,
            model, effort: value|null, status, since, born, last, n: {kind: count}, fails, blocks,
-           ctx: [used, limit|null, room|null]|null, link: URL|null, mode: full|edits|auto|ask|null, ask: ASK|null}
+           ctx: [used, limit|null, room|null]|null, cache?: [ratio, expiresAt|null]|null,
+           plan?: [done, active, total]|null, pr?: PR|null, branch?: text|null, lines?: count,
+           link: URL|null, mode: full|edits|auto|ask|null, ask: ASK|null}
+PR      = {n, state: open|merged|closed, draft, add, del, files, checks: pass|fail|pending|null,
+           review: approved|changes|pending|null, merge: clean|conflict|null}
 JOB     = {j, k: kind, l: label, t: start, x, w}
 COMMAND = {j, l, w, t, bg?: 1}
 ASK     = {by, kind: command|edit|read|question|secret|other, l, cmd, r, t, options: [text]}
@@ -62,11 +66,16 @@ MACHINE = {t, cpu: {name, threads, load, temp}, ram: {used, total}|null, swap: {
 - `ask.l` is a short description. `cmd` gives the request or question (up to 600 characters live), `r` the reason, `t` the time it began and `options` the choices for the first question or the permission. An empty list can mean a free answer or a task only the user can finish. `mode` describes T3's rules. With `full` the agent program can still ask. `edits` allows edits and asks before commands, `auto` leaves the decision to the agent and `ask` asks before commands and edits.
 - `refused` lists up to 40 refusals from the last 14 days, latest first. `l` describes the call and `r` gives the reason. `limits` gives the percentage left, the reset time if known and the check time `at`. The live feed takes checks less than 2 h old. Live `caravans` lists up to six scheduled tasks in order of next run.
 
+**Linked environments.** The state also includes `environments`, a list of outgoing T3 Code links. Each entry has `id`, `name`, `status` (`linked`, `error` or `expired`), `lastReached` (milliseconds or null) and `working` (the number of remote threads whose latest task is running or waiting). Status reflects the node's records at the last reading.
+
+`/api/state?env=ID` returns the selected ID in `environment` and a snapshot of tasks this node delegated there. The page requests a new snapshot every three seconds. Each thread appears once under the project that sent the task. Missing and expired links return empty lists of projects and agents. The snapshot omits `machine`. Only the state endpoint accepts `env`. Other API endpoints return 404 with that parameter.
+
 **`/api/events?after=CURSOR`** gives changes. The page polls once a second.
 
 ```
 {cursor, run, reset, machine: MACHINE|null, cmds: {unit id: [COMMAND]},
- ctx?: {unit id: [used, limit, room]}, events: [{i, t, u, k, p, s, l, ...}]}
+ ctx?: {unit id: [used, limit, room]}, meta?: {unit id: {pr?, cache?, plan?, branch?, lines?}},
+ events: [{i, t, u, k, p, s, l, ...}]}
 ```
 
 Use `cursor` for the next poll. `cmds` is a complete list grouped by unit, even when `events` is empty. Drop commands missing from it. `ctx` gives known counts for working and waiting units only. Both maps use unit ids as keys. If `reset` is true or `run` changes, fetch `/api/state` and take its cursor. The server keeps 6,000 events. A cursor ahead of the server or too far behind gives `reset: true`, an empty event list and no `ctx`.
@@ -81,6 +90,8 @@ Read events in order of `i`, the event number. `t` is the time of the event and 
 | `status` | `ask?, job?` | `s` is the status and `l` can give the reason. A wait for the user carries `ask`. On return to work `l` can say `allowed`, `refused` or `answered`. With `working`, `job` gives the newest open job in JOB form, leaving out refused calls, or null if none remains. |
 | `arrive` | `unit` | Add the UNIT without the state fields `job` and `cmds`. `l` gives its title. |
 | `leave` | | Remove the unit. Live threads leave when archived or deleted. Of idle units the feed keeps at most 60, for up to 12 h. |
+| `handoff` | `src?` | A provider handoff or context transfer moved work from provider `l` to provider `s` (from thread `src` when known). |
+| `merge` | | Pull request `l` linked to unit `u` merged (`s` is `ok`). |
 
 **`machine`** describes the computer running the server. Live readings come every 2 s while requested. A reading expires after 10 s. Until one is available the field is null. `load` is a percentage, `temp` is in °C, `watts` in W, `used` and `total` in bytes. Unknown readings are null.
 

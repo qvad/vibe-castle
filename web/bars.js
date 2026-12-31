@@ -65,16 +65,24 @@ export class Bars {
       : healthLine(view, 4).map(x => `${x.name}:${x.text}:${x.color}`).join(",");
     const barW = this.statusBar.clientWidth;
     if (!this._changed("status", clock, working, waiting, resting, refused, sim.connected, sim.unread, loading, sim.paused,
-      rp && rp.day, rp && rp.speed, hSig, wide, barW)) return;
+      rp && rp.day, rp && rp.speed, hSig, wide, barW, sim.environment?.name, sim.environment?.status)) return;
 
     const left = el("div", "status-left");
     const clockEl = el("span", "c-gray hide-phone", clock);
-    left.append(el("span", "c-yellow", document.title.toUpperCase()), clockEl);
+    const switcher = el("button", "environment-switch c-yellow");
+    switcher.type = "button";
+    switcher.title = tv ? "Environments" : "Environments (V)";
+    switcher.setAttribute("aria-label", "Environments");
+    switcher.append(el("span", "trunc", sim.environment?.name || document.title.toUpperCase()), " ▼");
+    switcher.onclick = () => this.actions.openScreen("environments");
+    left.append(switcher, clockEl);
 
     const mid = el("div", "status-mid");
     const restEl = el("span", "c-gray hide-phone", `${resting} resting`);
-    mid.append(el("span", "c-green", `${working} working`));
-    mid.append(el("span", waiting ? "bg-wait" : "c-gray", `${waiting} ${waiting === 1 ? "needs" : "need"} you`));
+    const workingEl = el("span", "c-green", `${working} working`);
+    const waitingEl = el("span", waiting ? "bg-wait" : "c-gray", `${waiting} ${waiting === 1 ? "needs" : "need"} you`);
+    mid.append(workingEl);
+    if (!sim.environment) mid.append(waitingEl);
     mid.append(restEl);
     if (refused) mid.append(el("span", "c-red hide-phone", `${refused} refused`));
 
@@ -84,7 +92,10 @@ export class Bars {
     if (loading) right.append(el("span", "bg-pause", `OPENING ${wide ? loading : loading.slice(5)}`));
     if (sim.paused) right.append(el("span", "bg-pause", "PAUSED"));
     if (rp) right.append(el("span", "bg-replay", wide ? `REPLAY ${rp.day} ${rp.speed}x` : `REPLAY ${rp.day.slice(5)}`));
-    else if (sim.connected) right.append(el("span", "bg-live", "LIVE"));
+    else if (sim.connected && sim.environment) {
+      const linked = sim.environment.status === "linked";
+      right.append(el("span", linked ? "bg-live" : "bg-pause", linked ? "DELEGATED" : "CHECK LINK"));
+    } else if (sim.connected) right.append(el("span", "bg-live", "LIVE"));
 
     const showHealth = wide && !rp && view !== undefined;
     let healthEl = showHealth ? buildHealthBtn(view, 4, () => this.actions.openScreen("health")) : null;
@@ -94,7 +105,6 @@ export class Bars {
 
     const overflows = () => this.statusBar.scrollWidth > this.statusBar.clientWidth + 1;
     if (!wide) {
-      if (overflows()) left.classList.add("hidden");   // a phone has no room for the game's name in a replay
       if (overflows()) this.statusBar.classList.add("status-tight");
     } else {   // Degrade cleanly so nothing is ever cut off or wraps down to 900 px. The load of each card says more than the date.
       if (overflows()) clockEl.textContent = fmtTimeShort(sim.simTime);
@@ -107,6 +117,10 @@ export class Bars {
       if (overflows()) restEl.classList.add("hidden");
       if (overflows()) clockEl.classList.add("hidden");
     }
+    if (overflows()) left.classList.add("compact");
+    // Keep a pending question visible, otherwise give the working count priority.
+    if (overflows()) (waiting ? workingEl : waitingEl).classList.add("hidden");
+    if (overflows()) mid.classList.add("hidden");
     while (overflows() && right.children.length > 1) right.lastChild.remove();   // the first of them says the most
   }
 

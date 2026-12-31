@@ -88,9 +88,32 @@ class DemoFeed(Feed):
             self.add_block({"t": t - (n * n * 3 + 1) * 1700000, "u": uid, "title": unit["title"], "project": unit["project"], "x": "console", "w": program(command), "l": label, "by": by, "r": why})
         self.units["demo-1"]["mode"] = "ask"
         self.wait("demo-1", t - 8000, permission=True)
-        self.limits = [{"name": "Claude · Weekly", "left": 58.0, "resets": t + 4 * 86400000, "at": t}, {"name": "Codex · Weekly", "left": 91.0, "resets": t + 6 * 86400000, "at": t},
-                       {"name": "Gemini · 5-hour", "left": 12.0, "resets": t + 7200000, "at": t}]
+        self.limits = [{"name": "Claude · Weekly", "left": 58.0, "resets": t + 4 * 86400000, "at": t, "burn": 3.8},
+                       {"name": "Codex · Weekly", "left": 91.0, "resets": t + 6 * 86400000, "at": t},
+                       {"name": "Gemini · 5-hour", "left": 12.0, "resets": t + 7200000, "at": t, "burn": 16.5, "eta": 2618000}]
         self.caravans = [{"name": "Nightly report", "next": t + 90000}, {"name": "Weekly upkeep", "next": t + 5 * 3600000}]
+        self._seed_telemetry(t)
+
+    def _seed_telemetry(self, t):
+        """Attach realistic sample PRs, plans, branches and cache warmth so --demo showcases every hall cue."""
+        sample_prs = {
+            "p0": {"n": 41, "state": "open", "draft": False, "add": 910, "del": 140, "files": 14, "checks": "pass", "review": "approved", "merge": "clean"},
+            "p1": {"n": 18, "state": "open", "draft": False, "add": 240, "del": 65, "files": 6, "checks": "pending", "review": "pending", "merge": "clean"},
+            "p2": {"n": 9, "state": "open", "draft": False, "add": 410, "del": 88, "files": 9, "checks": "fail", "review": "changes", "merge": "conflict"},
+            "p3": {"n": 5, "state": "open", "draft": True, "add": 72, "del": 14, "files": 3, "checks": None, "review": None, "merge": "clean"},
+        }
+        branches = ["fix/login-redirect", "feat/upload-stream", "refactor/tile-cache", "chore/winter-notes", "feat/dark-mode"]
+        plans = [[3, 1, 5], [2, 1, 4], [4, 1, 6], [1, 1, 3]]
+        for idx, u in enumerate(self.units.values()):
+            u["branch"] = branches[idx % len(branches)]
+            if u["project"] in sample_prs and not u["parent"]:
+                u["pr"] = dict(sample_prs[u["project"]])
+                u["lines"] = u["pr"]["add"] + u["pr"]["del"]
+            else:
+                u["pr"] = None
+                u["lines"] = (idx % 6) * 140
+            u["cache"] = [round(0.55 + (idx % 4) * 0.12, 2), t + (180000 if idx % 3 else 45000)] if u["provider"] in ("claude", "codex") else None
+            u["plan"] = list(plans[idx % len(plans)]) if u["status"] == "working" and not u["parent"] else None
 
     def spawn(self, t, parent=None, quiet=False):
         self.count_units += 1
@@ -101,6 +124,10 @@ class DemoFeed(Feed):
                                "project": parent["project"] if parent else f"p{min(13, int(r.expovariate(0.35)))}", "provider": prov, "model": model, "effort": effort, "status": "working",
                                "since": t, "born": t, "last": t, "n": {k: r.randrange(1, 6) ** 5 for k in ("command", "think", "edit", "read", "say", "tool", "search", "sleep")},
                                "fails": r.randrange(9), "blocks": r.randrange(3), "ctx": self.filled(size, .06 + .85 * r.random()), "link": None,
+                               "cache": [round(0.6 + 0.35 * r.random(), 2), t + 240000] if prov in ("claude", "codex") else None,
+                               "plan": [1, 1, 4] if not parent and r.random() < 0.5 else None, "pr": None,
+                               "branch": parent.get("branch") if parent else r.choice(["fix/login-redirect", "feat/upload-stream", "refactor/tile-cache"]),
+                               "lines": r.randrange(0, 950),
                                "mode": parent["mode"] if parent else r.choices(["full", "edits", "auto", "ask"], [5, 2, 2, 1])[0], "ask": None}
         if not quiet:
             self.emit(t, uid, "arrive", "arrive", l=u["title"], unit=dict(u))
@@ -223,6 +250,22 @@ class DemoFeed(Feed):
                 self.open[self.busy(uid)]["until"] = t + r.randrange(20000, 60000)
             elif x < .028 and not u["parent"] and len(self.units) < 45:
                 self.start(f"r{t}{uid}", uid, "recruit", t, "Check the result", "horn", "Agent"); self.end(f"r{t}{uid}", t, "ok"); self.spawn(t, u)
+            elif x < .031 and not u["parent"]:
+                # Demo provider handoff or plan progress / PR merge so live visual rituals appear in --demo
+                if u.get("plan") and u["plan"][0] < u["plan"][2]:
+                    u["plan"][0] += 1
+                    u["plan"][1] = 1 if u["plan"][0] < u["plan"][2] else 0
+                elif u.get("pr") and u["pr"]["state"] == "open" and u["pr"].get("checks") == "pass" and r.random() < 0.25:
+                    u["pr"]["state"] = "merged"
+                    self.emit(t, uid, "merge", "merge", "ok", f"PR #{u['pr']['n']}")
+                else:
+                    old_p = u["provider"]
+                    prov, model, effort = r.choice([m for m in self.MODELS if m[0] != old_p])
+                    size = self.CONTEXT.get(prov)
+                    share = (u["ctx"][0] / u["ctx"][1]) if u.get("ctx") and u["ctx"][1] else 0.35
+                    u.update(provider=prov, model=model, effort=effort, ctx=self.filled(size, min(0.85, max(0.1, share))),
+                             cache=[round(0.65 + 0.3 * r.random(), 2), t + 240000] if prov in ("claude", "codex") else None)
+                    self.emit(t, uid, "handoff", "handoff", prov, old_p, src=uid)
             elif x < .7:
                 job = self.pick()
                 if u["ctx"]:
@@ -230,6 +273,10 @@ class DemoFeed(Feed):
                     u["ctx"] = [min(limit, used + 300 + self.jobs * 37 % 1900), limit, room]
                     if used > .96 * limit:
                         job = {"ty": "compaction", "x": "quill", "kind": "sleep", "w": "", "l": "Context compacted", "in": ""}
+                if u.get("cache") is not None:
+                    u["cache"] = [u["cache"][0], t + 240000]
+                if job["kind"] == "edit":
+                    u["lines"] = (u.get("lines") or 0) + r.randrange(15, 90)
                 self.begin(uid, t, job)
                 if self.parallel and job["kind"] == "command" and "no" not in job:
                     self.together(uid, t)

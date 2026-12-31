@@ -205,6 +205,7 @@ export class Calm {
       color = "yellow";
     } else if (this._lastLog) { text = this._lastLog.text; color = this._lastLog.color || "gray"; faded = this._logAge >= FADE_S; }
     else faded = true;
+    if (this.sim.environment && text) text = this.sim.environment.name + " · " + text;
     const sig = `${color}|${faded}|${text}`;
     if (sig === this._lineSig) return;
     this._lineSig = sig;

@@ -3,6 +3,8 @@ import { G, PAL } from "./palette.js";
 import { SPRITES } from "./sprites.js";
 import { SURFACE_ROWS, drawSurfaceLive, drawSurfaceOver, drawSurfaceStatic } from "./draw_surface.js";
 import { drawDwarf, drawOverheads, unitsInSight } from "./draw_units.js";
+import { drawBuildersGfx } from "./builders.js";
+import { drawHallSignals, drawKegDrips, drawSwarmAndRituals, paintHallHeraldry } from "./hall_fx.js";
 import { HALL_STEP } from "./halls.js";
 import { LightPainter, SHINE_REACH, shineOf } from "./light.js";
 import { RockPainter, isEarth } from "./rock.js";
@@ -75,6 +77,20 @@ export class TileDrawer {
     const u = t / 16, { x: x0, w } = box, x1 = x0 + w, y0 = Math.max(SURFACE_ROWS, box.y), y1 = box.y + box.h;
     const touches = (x, y, wide, high) => x < x1 && x + wide > x0 && y < y1 && y + high > box.y;
     const piece = d => {
+      if (d.sliceW) {
+        const sw = d.sliceW, sh = d.sliceH || 4;
+        if (!touches(d.x, d.y, sw, sh)) return;
+        const height = sh * 16;
+        for (let i = 0; i < sw; i++) {
+          const part = !i ? 0 : i === sw - 1 ? 2 : 1;
+          const px = (d.x + i) * t, py = d.y * t;
+          if (d.trimDesk) {
+            this.part(ctx, d.spr, part * 16, 0, 16, 32, px, py, u);
+            this.part(ctx, d.spr, part * 16, 42, 16, 22, px, py + 32 * u, u);
+          } else this.part(ctx, d.spr, part * 16, 0, 16, height, px, py, u);
+        }
+        return;
+      }
       const [, , , wide = 16, high = 16] = SPRITES[d.spr];
       if (touches(d.x, d.y, wide / 16, high / 16)) this.big(ctx, d.spr, 0, d.x * t, d.y * t, u, d.flip);
     };
@@ -96,6 +112,7 @@ export class TileDrawer {
     ctx.globalAlpha = 1;
     lay(rock, 16);
     this.flat.forEach(piece);
+    paintHallHeraldry(ctx, world, t);
     each((x, y, i) => { if (world.ring[i] > 0) drawWall(ctx, this, world, x, y, t, (nx, ny, px, py) => this._floor(ctx, world, nx, ny, px, py, t)); });
     drawAprons(ctx, this, world, t, box);
     this.standing.forEach(piece);
@@ -148,6 +165,7 @@ export class TileDrawer {
     const crowd = census(world, sim);
     const inSight = (x, y, w = 1, h = 1) => (x + w) * t > camX && (y + h) * t > camY && x * t < camX + viewW && y * t < camY + viewH;
 
+    if (r.builders) r.builders.sync(world, sim, nowMs, reducedMotion);
     drawSurfaceLive(ctx, this, r, nowMs);
 
     // Fires and lamps go out where nobody works, that is their third picture. The machines run while somebody uses them.
@@ -155,16 +173,26 @@ export class TileDrawer {
     const stand = d => {
       const [, , frames, w = 16, h = 16] = SPRITES[d.spr];
       if (!inSight(d.x, d.y, w / 16, h / 16)) return;
-      const awake = lit(d);
+      const awake = lit(d), hall = d.hall ? world.halls.get(d.hall) : null;
+      const bankedForge = d.spr === "forge" && awake && hall && (hall.fire === "cold" || hall.fire === "embers");
       let frame = 0;
-      if (frames === 3) frame = awake ? (fast + Math.round(d.x)) & 1 : 2;
+      if (frames === 3) frame = awake && !bankedForge ? (fast + Math.round(d.x)) & 1 : 2;
       else if (d.spr === "machine") frame = crowd.shops.has(`${d.hall}|levers`) ? anim & 1 : 0;
       else if (d.live && awake) frame = anim & 1;
-      this.big(ctx, d.spr, frame, Math.round(d.x * t - camX), Math.round(d.y * t - camY), u, d.flip);
+      const px = Math.round(d.x * t - camX), py = Math.round(d.y * t - camY);
+      this.big(ctx, d.spr, frame, px, py, u, d.flip);
+      if (bankedForge && hall.fire === "embers") {
+        for (let i = 0; i < 7; i++) {
+          ctx.fillStyle = [PAL.orange, PAL.red, PAL.yellow][(i + fast) % 3];
+          ctx.fillRect(px + Math.round((17 + 2 * i) * u), py + Math.round((28 - (i % 3)) * u), Math.max(2, Math.round(2 * u)), Math.max(2, Math.round(2 * u)));
+        }
+      }
     };
     this.live.forEach(stand);
     for (const d of this.over) if (!lit(d)) stand(d);
     this._drawDusk(ctx, r, crowd, nowMs);
+    drawHallSignals(ctx, r, crowd, nowMs);
+    drawKegDrips(ctx, r, nowMs);
 
     const shine = (x, y, color, strength) => {
       const wide = 2 * SHINE_REACH * t;
@@ -195,10 +223,12 @@ export class TileDrawer {
     drawSigns(ctx, this, r, crowd, nowMs);
 
     // Who stands farther back is drawn first, and a table hides the feet of those behind it
-    const units = unitsInSight(r);
+    const units = unitsInSight(r), allUnits = [...sim.activeUnits.values()];
     for (const { d, unit } of [...units.map(unit => ({ row: unit.y, unit })), ...this.over.filter(lit).map(d => ({ row: d.row - 0.5, d }))].sort((a, b) => a.row - b.row)) {
-      if (d) stand(d); else drawDwarf(ctx, this, r, unit, nowMs);
+      if (d) stand(d); else drawDwarf(ctx, this, r, unit, nowMs, allUnits);
     }
+    drawSwarmAndRituals(ctx, r, units, nowMs);
+    if (r.builders) drawBuildersGfx(ctx, r, r.builders, nowMs);
     if (!reducedMotion) stones(false);
     drawSurfaceOver(ctx, this, r, nowMs);
     drawOverheads(ctx, this, r, units, nowMs);

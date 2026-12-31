@@ -5,23 +5,31 @@ import { TileDrawer } from "./draw_tiles.js";
 import { Simulation } from "./sim.js";
 import { World } from "./world.js";
 
-// Left, top, width and height of each picture, in tiles
-const PIECES = {
-  hall: [21, 23, 20, 16], levers: [23, 24, 3, 4], forge: [27, 24, 3, 4], library: [31, 24, 3, 4], desk: [35, 24, 3, 4], mine: [24, 34, 4, 4],
-  stockpile: [22, 30, 3, 3], garden: [26, 30, 3, 3], bed: [32, 30, 3, 3], bell: [36, 30, 3, 3], door: [38, 27, 4, 3],
+// Left, top, width and height of fixed commons/surface pictures, in tiles
+const FIXED = {
+  hall: [21, 23, 20, 16], mine: [24, 34, 4, 4], door: [38, 27, 4, 3],
   great: [29, 14, 4, 4], racks: [34, 13, 5, 4], dormitory: [3, 14, 4, 3], infirmary: [66, 13, 4, 4], gate: [38, 9, 8, 5], depot: [22, 5, 12, 5],
   mill: [46, 1, 8, 5], cistern: [55, 4, 8, 6], smelter: [71, 4, 5, 6],
-  bubble: [26, 24, 7, 4], asks: [35, 25, 7, 4],
+  asks: [35, 25, 7, 4],
 };
 const SPEAKS = { bubble: "a", asks: "j" };   // whose bubble is shown
 const NOW = 1e10, HOUR = 3.6e6;
+
+function rectOf(kind, world) {
+  if (FIXED[kind]) return FIXED[kind];
+  const hall = world.halls.get("p");
+  if (kind === "garden" && hall) return [hall.gardenBox.x, hall.gardenBox.y, 3, 3];
+  if (kind === "bubble" && hall) return [Math.max(21, hall.forgeBox.x - 1), hall.forgeBox.y, 7, 4];
+  const f = world.floors.find(a => a.hall === "p" && a.kind === kind);
+  return f ? [f.x, f.y, f.w, f.h] : FIXED.hall;
+}
 
 const agent = (id, provider, k, more) => ({
   id, project: "p", provider, status: "working", since: NOW - 60000, last: NOW, ctx: [147000, 217000, 1000000], job: { k, l: "", w: "", t: NOW - 1000 }, ...more,
 });
 const rests = (id, provider, status, hours) => agent(id, provider, "", { status, since: NOW - hours * HOUR, job: null });
 const STATE = {
-  now: NOW, projects: [{ id: "p", name: "Your project", today: 24 }], caravans: [{ name: "", next: NOW + 24000 }],
+  now: NOW, projects: [{ id: "p", name: "Your project", today: 24, lines: 320 }], caravans: [{ name: "", next: NOW + 24000 }],
   limits: [{ name: "Claude", left: 80 }, { name: "Codex", left: 50 }],
   units: [
     agent("a", "claude", "edit"), agent("b", "codex", "read"), agent("c", "gemini", "think"), agent("d", "local", "tool"), agent("e", "claude", "command"), agent("f", "codex", "command"),
@@ -44,7 +52,7 @@ export function pictureOf(kind, { gfx, dpr, tileDrawer }) {
     castle = { world, sim, tiles: new TileDrawer(tileDrawer.img), text: new TextDrawer() };
   }
   castle.sim.unitBubble = u => u.id === SPEAKS[kind] ? Simulation.prototype.unitBubble.call(castle.sim, u) : null;
-  const [x, y, w, h] = PIECES[kind].map(n => n * 16), canvas = document.createElement("canvas"), ctx = canvas.getContext("2d");
+  const [x, y, w, h] = rectOf(kind, castle.world).map(n => n * 16), canvas = document.createElement("canvas"), ctx = canvas.getContext("2d");
   canvas.width = w * dpr;
   canvas.height = h * dpr;
   Object.assign(canvas.style, { width: `${w}px`, height: `${h}px` });

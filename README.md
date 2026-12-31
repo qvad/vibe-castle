@@ -50,6 +50,16 @@ ssh -L 8437:127.0.0.1:8437 -L 3773:127.0.0.1:3773 HOST
 
 Then open http://localhost:8437/. Port 3773 is T3 Code's own, and the key `o` described below needs it. If T3 Code runs on the computer in front of you too, that port is taken there. Then write `-L 3774:127.0.0.1:3773`, and start the game on the other computer with `T3_URL=http://localhost:3774 python3 server.py`.
 
+### Switch between linked environments
+
+Press `v` or select the castle name at the top left. Choose a machine to see the tasks this T3 Code node sent there. Choose **This node** to return. Try `python3 server.py --demo` to see two sample links.
+
+Vibe Castle reads outgoing links from the node's database. If your T3 Code build lists **Linked environments** under **Settings → Labs**, enable it on both machines. On the sending node, open **Settings → Environments → Linked environments** and choose **Link**. The node needs its own link even if your desktop app connects to both machines.
+
+Each linked castle groups tasks by the project that sent them. A follow-up in the same remote thread updates the same dwarf. The game checks the local records every three seconds while you watch. Last contact shows when T3 Code last reached the machine. The game never contacts it.
+
+Threads started independently on the other machine, console output and machine health stay there. To see that machine's local threads, consoles and health, run Vibe Castle there and use the tunnel above.
+
 ### Open a thread from the game
 
 Click a dwarf and press `o`. Its thread opens in T3 Code's web page. T3 Code has to know the browser. If it asks for a pairing token, run `t3 pair` on the computer with T3 Code and enter the token it prints. Then press `o` again. If T3 Code keeps its data in another folder, the command is `t3 pair --base-dir /path/to/folder`.
@@ -78,9 +88,13 @@ In T3 Code, open the right panel of a thread, choose **Browser** and go to `http
 
 Each active project gets a hall near the gate. When a project finishes, its hall goes dark. The next project can use that hall, and the name on the wall changes. A hall stays lit while an agent waits for you or a command runs in the background.
 
-When the name on a hall changes, a smith's hammer strikes the sign three times and forges the new name. With reduced motion turned on, the name changes at once.
+Each hall arranges its workshops from the lead thread and branch name, with a matching wall colour, runner crest and doorway shield. Growing context adds bookcases (1 to 3), and pull request or edit size grows the forge from cold coals to a hearth and stacks crates on the store rack. When a hall changes occupant, a smith's hammer strikes the sign three times. When a hall opens, changes occupant or switches workspace, mason builders scaffold and assemble the new layout. With reduced motion turned on, both changes happen at once.
 
 ![A hammer strikes a hall's sign three times, and the name ASH HAVEN turns into SKY FORGE.](docs/hall-sign.gif)
+
+Other live cues appear as T3 Code reports them: a doorway pennant and crystal for a pull request's CI and review state, warm or cooling light at the desk lantern for prompt cache, step crystals along the desk ledge for active plans, guild sashes and summon beams linking masters to subagents, arcing lanterns on provider handoffs, dripping keg spigots when a provider limit burns down quickly, and a day-and-night sky over the surface with smelter chimney smoke and rain during failures.
+
+You can also try hall layouts on their own at `http://localhost:8437/fengshui.html` (sample data only).
 
 Every running command has a console of its own, even if one agent runs ten at the same time. If its dwarf stands somewhere else, a number under the console says whose command it is. When all consoles of a hall are in use, the mine is dug further, up to 38 of them.
 

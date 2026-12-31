@@ -1,6 +1,7 @@
-// The dwarves in the graphics look, the guard and the bars beside one who waits, and the bubbles over their heads.
+// The dwarves in the graphics look, living workshop animations, the guard and bars beside one who waits, and bubbles.
 import { PAL } from "./palette.js";
 import { drawBubbles, makeBubbleItem } from "./bubbles.js";
+import { swarmColor } from "./hall_fx.js";
 
 const PROVIDERS = ["claude", "codex", "gemini", "local"];
 
@@ -19,9 +20,101 @@ export function bedOf(world, u) {
 /** Which way the hall's door is from a dwarf who waits before it. The bars come down there, and the guard stands behind them. */
 export const doorSide = (world, u) => { const hall = world.halls.get(u.project); return hall && hall.side === "right" ? -1 : 1; };
 
-export function drawDwarf(ctx, drawer, r, u, nowMs) {
-  const { world, sim, tile: t, camX, camY, reducedMotion } = r;
+function drawReadingArms(ctx, px, py, u) {
+  ctx.save();
+  ctx.translate(px, py);
+  ctx.scale(u, u);
+  for (const dx of [-2, 15]) {
+    ctx.fillStyle = "#241420";
+    ctx.fillRect(dx, 1, 3, 12);
+    ctx.fillStyle = "#a15732";
+    ctx.fillRect(dx + 1, 2, 1, 10);
+    ctx.fillStyle = "#ffd582";
+    ctx.fillRect(dx, 2, 2, 2);
+    ctx.fillRect(dx, 10, 3, 1);
+  }
+  ctx.restore();
+}
+
+function drawLectern(ctx, px, py, u, phase) {
+  ctx.save();
+  ctx.translate(px, py);
+  ctx.scale(u, u);
+  ctx.fillStyle = "#160f1b";
+  ctx.fillRect(-1, 11, 18, 7);
+  ctx.fillStyle = "#854c30";
+  ctx.fillRect(0, 12, 16, 5);
+  ctx.fillStyle = "#d39958";
+  ctx.fillRect(0, 12, 16, 1);
+  ctx.fillStyle = "#f2d8a0";
+  ctx.fillRect(1, 11, 6, 4);
+  ctx.fillRect(9, 11, 6, 4);
+  ctx.fillStyle = "#694238";
+  for (const x of [2, 10]) ctx.fillRect(x, 12, 4, 1);
+  if (phase < 6) {
+    ctx.fillStyle = "#fff6c8";
+    ctx.fillRect(12 - phase * 2, 10 - Math.min(phase, 5 - phase), 2, 5);
+  }
+  ctx.restore();
+}
+
+function drawForgeHammer(ctx, px, py, u, dir, phase, lit) {
+  ctx.save();
+  ctx.translate(px + (dir < 0 ? 3 : 13) * u, py + 9 * u);
+  ctx.scale(dir < 0 ? -u : u, u);
+  ctx.rotate(phase < 3 ? 0.92 - phase * 0.65 : -0.38 + (phase - 2) * 0.19);
+  ctx.fillStyle = "#261728";
+  ctx.fillRect(-2, -12, 4, 15);
+  ctx.fillRect(-5, -13, 10, 6);
+  ctx.fillStyle = "#d18a42";
+  ctx.fillRect(-1, -9, 2, 11);
+  ctx.fillStyle = "#8595a1";
+  ctx.fillRect(-4, -12, 8, 4);
+  ctx.fillStyle = PAL.white;
+  ctx.fillRect(-4, -12, 8, 1);
+  ctx.restore();
+  if (lit && phase < 3) {
+    ctx.save();
+    ctx.translate(px + (dir < 0 ? -4 : 18) * u, py + 6 * u);
+    ctx.scale(u, u);
+    for (let i = -2; i <= 2; i++) {
+      ctx.fillStyle = phase ? PAL.orange : PAL.yellow;
+      ctx.fillRect(i * (phase + 1), -(4 - Math.abs(i)) * phase, 2, 2);
+    }
+    ctx.restore();
+  }
+}
+
+function drawDeskQuill(ctx, px, py, u, tick, waiting) {
+  ctx.save();
+  ctx.translate(px, py);
+  ctx.scale(u, u);
+  if (waiting) {
+    // Miniature golden hourglass beside the dwarf
+    ctx.fillStyle = "#140c1c";
+    ctx.fillRect(11, 7, 5, 7);
+    ctx.fillStyle = "#d39958";
+    ctx.fillRect(12, 7, 3, 1);
+    ctx.fillRect(12, 13, 3, 1);
+    ctx.fillStyle = PAL.yellow;
+    ctx.fillRect(12, 8 + (tick & 1), 3, 2);
+    ctx.fillRect(13, 10, 1, 2);
+    ctx.fillRect(12, 12, 3, 1);
+  } else {
+    // Animated cream feather quill writing across parchment
+    const pen = 3 + (tick % 7);
+    ctx.fillStyle = "#fff1c9";
+    for (let i = 0; i < 4; i++) ctx.fillRect(pen + i, 13 - i, i === 2 ? 2 : 1, 1);
+    ctx.fillStyle = PAL.yellow;
+    ctx.fillRect(pen, 14, 1, 1);
+  }
+  ctx.restore();
+}
+
+export function drawDwarf(ctx, drawer, r, u, nowMs, allUnits = null) {
+  const { world, sim, tile: t, camX, camY, reducedMotion } = r, sc = t / 16;
   const anim = reducedMotion ? 0 : Math.floor(nowMs / 380), blinkOn = reducedMotion || Math.floor(nowMs / 420) % 2 === 0;
+  const tick = reducedMotion ? 0 : Math.floor(nowMs / 120);
   const px = Math.round(u.x * t - camX), py = Math.round(u.y * t - camY);
   const prov = PROVIDERS.includes(u.provider) ? u.provider : "other", bed = bedOf(world, u);
 
@@ -37,6 +130,12 @@ export function drawDwarf(ctx, drawer, r, u, nowMs) {
   if (bed !== undefined) {
     drawer._spr(ctx, u.status === "failed" ? `fail_${prov}` : `sleep_${prov}`, 0, px, py + Math.round(bed * t / 16), t);
   } else {
+    const workingHere = !u.path.length && sim.stillWorks(u) && u.status !== "waiting" && !(u.blockEffect && u.blockEffect.until > sim.simTime);
+    const room = workingHere ? world.getRoom(Math.round(u.x), Math.round(u.y)) : null;
+    const job = workingHere ? sim.jobOf(u) : null;
+    const reading = room?.kind === "library" && (!job || job.k === "read");
+    const searching = room?.kind === "library" && job?.k === "search";
+
     if (u.status === "waiting") {
       ctx.globalAlpha = blinkOn ? 0.35 : 0.16;
       ctx.fillStyle = PAL.yellow;
@@ -47,8 +146,46 @@ export function drawDwarf(ctx, drawer, r, u, nowMs) {
     ctx.globalAlpha = 0.5;
     ctx.fillStyle = "#09070d";
     ctx.fillRect(px + 1, py + t - thick, t - 2, thick);
+    ctx.globalAlpha = 1;
+    if (reading) drawReadingArms(ctx, px, py, sc);
     const frame = u.path.length && !reducedMotion ? Math.floor(nowMs / 240) : anim;
     drawer._spr(ctx, `${u.parent ? "app" : "dwarf"}_${prov}`, frame, px, py, t, u.facing < 0, u.status === "stopped" ? 0.55 : 1);
+
+    // Master/subagent guild sash badge
+    const sash = allUnits ? swarmColor(u, allUnits) : null;
+    if (sash) {
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = "#140c1c";
+      ctx.fillRect(Math.round(px + 1 * sc), Math.round(py + 6 * sc), Math.max(3, Math.round(4 * sc)), Math.max(3, Math.round(4 * sc)));
+      ctx.fillStyle = sash;
+      ctx.fillRect(Math.round(px + 2 * sc), Math.round(py + 7 * sc), Math.max(2, Math.round(2 * sc)), Math.max(2, Math.round(2 * sc)));
+    }
+
+    // Living crew workshop props
+    if (workingHere && room) {
+      const salt = u.id.charCodeAt(u.id.length - 1) || 0;
+      if (reading) {
+        drawLectern(ctx, px, py, sc, reducedMotion ? 10 : (tick + salt * 3) % 23);
+      } else if (searching) {
+        // Astral cyan/blue glint while gazing at the web globe
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.scale(sc, sc);
+        ctx.fillStyle = PAL.blue;
+        ctx.fillRect(11, 5, 4, 4);
+        ctx.fillStyle = ((tick + salt) & 1) ? PAL.cyan : "#fff6c8";
+        ctx.fillRect(12, 4, 2, 6);
+        ctx.fillRect(10, 6, 6, 2);
+        ctx.restore();
+      } else if (room.kind === "forge" && job?.k === "edit") {
+        const hall = world.halls.get(u.project);
+        drawForgeHammer(ctx, px, py, sc, u.facing, reducedMotion ? 3 : (tick + salt) % 9, hall?.fire !== "cold");
+      } else if (room.kind === "desk" && (!job || job.k === "think" || job.k === "wait")) {
+        drawDeskQuill(ctx, px, py, sc, tick + salt, job?.k === "wait");
+      } else if (room.kind === "levers" && job?.k === "tool") {
+        drawer.big(ctx, "inst_levers", 0, Math.round(px + 10 * sc), Math.round(py + (4 + ((tick >> 1) & 1)) * sc), sc * 0.65);
+      }
+    }
   }
   ctx.globalAlpha = 1;
 }

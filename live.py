@@ -30,6 +30,65 @@ RUN = {"running": "working", "starting": "working", "preparing": "working", "wai
 RESULT = {"completed": "ok", "failed": "fail"}
 CODEX_ASKS = re.compile(r"(.*?)(?:(?:^|\n)cwd /[^\n]*)?(?:(?:^|\n)(network [^\n]*))?", re.S)   # its prompt: the command, its folder and the network access it wants, each on lines of their own
 MODES = {"full-access": "full", "auto-accept-edits": "edits", "auto": "auto", "approval-required": "ask"}
+PR_CHECKS = {"passing": "pass", "success": "pass", "failing": "fail", "failure": "fail", "error": "fail",
+             "pending": "pending", "in_progress": "pending", "running": "pending"}
+PR_REVIEW = {"approved": "approved", "changes-requested": "changes", "changes_requested": "changes",
+             "review-required": "pending", "review_required": "pending"}
+PR_MERGE = {"mergeable": "clean", "conflicting": "conflict"}
+
+
+def parse_branch(branch, worktree):
+    """Short branch or worktree folder label without leaking filesystem paths."""
+    raw = str(branch or "").strip()
+    if not raw and worktree:
+        raw = str(worktree).rstrip("/\\").rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+    return told(raw, 40) if raw else None
+
+
+def parse_pr(raw):
+    """Sanitized numeric/enum summary of the thread's most relevant pull request (no titles or URLs)."""
+    if not raw:
+        return None
+    try:
+        items = json.loads(raw) if isinstance(raw, str) else raw
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(items, list):
+        return None
+    best = None
+    for pr in items:
+        if not isinstance(pr, dict):
+            continue
+        snap = pr.get("snapshot") if isinstance(pr.get("snapshot"), dict) else {}
+        state = str(snap.get("state") or "open").lower()
+        num = pr.get("number")
+        if num is None and not snap:
+            continue
+        rank = (state == "open", str(snap.get("updatedAt") or pr.get("linkedAt") or ""))
+        if not best or rank > best[0]:
+            def num_of(v):
+                try:
+                    return max(0, int(v or 0))
+                except (ValueError, TypeError):
+                    return 0
+            checks = PR_CHECKS.get(str(snap.get("checksState") or "").lower())
+            review = PR_REVIEW.get(str(snap.get("reviewDecision") or "").lower())
+            merge = PR_MERGE.get(str(snap.get("mergeability") or "").lower())
+            best = (rank, {"n": num_of(num), "state": state, "draft": bool(snap.get("isDraft")),
+                           "add": num_of(snap.get("additions")), "del": num_of(snap.get("deletions")),
+                           "files": num_of(snap.get("changedFiles")), "checks": checks, "review": review, "merge": merge})
+    return best[1] if best else None
+
+
+def parse_stamp(val):
+    if isinstance(val, (int, float)):
+        return int(val)
+    if isinstance(val, str) and val:
+        try:
+            return ms(val)
+        except (ValueError, TypeError, OverflowError, OSError):
+            return None
+    return None
 
 
 def told(text, n=90):
@@ -212,10 +271,19 @@ class LiveFeed(Feed):
         self.row = self.top = self.db.execute(f"SELECT max(rowid) FROM {self.ITEMS}").fetchone()[0] or 0
         self.seen = iso(now() - IDLE_HOURS * 3600000)
         self.slow = 0
+        self.tables = {r[0] for r in self.q("SELECT name FROM sqlite_master WHERE type='table'")}
         self.has_tasks = "payload_json" in {r[1] for r in self.q("PRAGMA table_xinfo({P}provider_threads)")}
+        self.has_plans = f"{self.P}plans" in self.tables and {"thread_id", "status", "payload_json"} <= {r[1] for r in self.q("PRAGMA table_xinfo({P}plans)")}
+        self.has_transfers = f"{self.P}context_transfers" in self.tables and {"source_thread_id", "target_thread_id", "type", "source_provider", "target_provider", "updated_at"} <= {r[1] for r in self.q("PRAGMA table_xinfo({P}context_transfers)")}
         self.active_provider = "t.active_provider_thread_id" if "active_provider_thread_id" in {r[1] for r in self.q("PRAGMA table_xinfo({P}threads)")} else "json_extract(t.payload_json,'$.activeProviderThreadId')"
+        self.handoff_row = (self.q("SELECT max(rowid) FROM {P}context_transfers")[0][0] or 0) if self.has_transfers else 0
+        self.merged_prs = set()
+        self.limit_samples = {}
         self.refresh_slow()
         self.refresh_threads(first=True)
+        for uid, u in self.units.items():
+            if u.get("pr") and u["pr"].get("state") == "merged":
+                self.merged_prs.add((uid, u["pr"]["n"]))
         projects = dict(self.q("SELECT thread_id,project_id FROM {P}threads"))   # the sums count the work of every thread, also of those without a dwarf
         for tid, ty, st, at, tool, cmd, nonexec, head in self.db.execute(
                 f"SELECT thread_id,type,status,updated_at,CASE type WHEN 'dynamic_tool' THEN json_extract(payload_json,'$.toolName') END,"
@@ -284,11 +352,14 @@ class LiveFeed(Feed):
         return lo - 1
 
     def unit_row(self, r):
-        tid, pid, title, born, parent, relation, model, options, instance, mode = r
+        tid, pid, title, born, parent, relation, model, options, instance, mode, branch, worktree, prs = r
         effort = next((o.get("value") for o in json.loads(options or "[]") if o.get("id") in ("effort", "reasoningEffort", "thinking")), None)
+        pr = parse_pr(prs)
         return {"id": tid, "parent": parent if relation == "subagent" else None, "project": pid, "title": told(title, 120),
                 "provider": provider(instance, model), "model": (model or instance or "?").rsplit("/", 1)[-1], "effort": effort,
                 "status": "done", "since": ms(born), "born": ms(born), "last": ms(born), "n": {}, "fails": 0, "blocks": 0, "ctx": None,
+                "cache": None, "plan": None, "pr": pr, "branch": parse_branch(branch, worktree),
+                "lines": (pr["add"] + pr["del"]) if pr else 0,
                 "mode": MODES.get(mode), "ask": None, "link": self.link(tid)}
 
     def link(self, tid):
@@ -297,7 +368,9 @@ class LiveFeed(Feed):
 
     THREAD = """SELECT thread_id,project_id,title,created_at,json_extract(payload_json,'$.lineage.parentThreadId'),
         json_extract(payload_json,'$.lineage.relationshipToParent'),json_extract(payload_json,'$.modelSelection.model'),
-        json_extract(payload_json,'$.modelSelection.options'),provider_instance_id,runtime_mode FROM {P}threads """
+        json_extract(payload_json,'$.modelSelection.options'),provider_instance_id,runtime_mode,
+        json_extract(payload_json,'$.branch'),json_extract(payload_json,'$.worktreePath'),
+        json_extract(payload_json,'$.pullRequests') FROM {P}threads """
 
     def add(self, r, quiet=False, upto=None):
         """A new unit with the jobs it has ended up to a row. The later ones, and those still open, are counted when they end."""
@@ -453,21 +526,60 @@ class LiveFeed(Feed):
                 self.relabel(hold, what)
             else:
                 self.start(hold, uid, "wait", ended, what, "clock")
-        unit["ctx"] = self.context(uid)
+        unit["ctx"], unit["cache"] = self.context_and_cache(uid)
+        unit["plan"] = self.plan_of(uid)
+        if not unit.get("pr"):
+            unit["lines"] = unit["n"].get("edit", 0) * 18
 
-    def context(self, uid):
-        """[tokens in use, tokens at which the agent shortens its context, tokens that the model takes], or None if its provider does not tell. Without the maximum the last two are None. A thread can change its provider, and a new turn has no count yet."""
-        alone = None
-        for used, room, limit in self.q(f"""SELECT json_extract(payload_json,'$.tokenUsage.usedTokens'),json_extract(payload_json,'$.tokenUsage.maxTokens'),json_extract(payload_json,'$.tokenUsage.autoCompactThreshold')
+    def context_and_cache(self, uid):
+        """([used, limit, room] or None, [cacheHitRatio, expiresAtMs] or None) from the active provider thread's latest turns."""
+        alone, cache = None, None
+        for used, room, limit, inp, cached, exp, ttl, at in self.q(f"""SELECT json_extract(payload_json,'$.tokenUsage.usedTokens'),
+                json_extract(payload_json,'$.tokenUsage.maxTokens'),json_extract(payload_json,'$.tokenUsage.autoCompactThreshold'),
+                json_extract(payload_json,'$.tokenUsage.inputTokens'),json_extract(payload_json,'$.tokenUsage.cachedInputTokens'),
+                json_extract(payload_json,'$.tokenUsage.promptCacheExpiresAt'),json_extract(payload_json,'$.tokenUsage.promptCacheTtlMs'),
+                json_extract(payload_json,'$.tokenUsage.updatedAt')
                 FROM {{P}}provider_turns WHERE thread_id=?1 AND provider_thread_id IS coalesce(
                     (SELECT {self.active_provider} FROM {{P}}threads t WHERE t.thread_id=?1),
                     (SELECT provider_thread_id FROM {{P}}provider_turns WHERE thread_id=?1 ORDER BY rowid DESC LIMIT 1))
                 ORDER BY rowid DESC LIMIT 5""", uid):
+            if cache is None and cached and inp:
+                ratio = round(min(1.0, max(0.0, cached / inp)), 2)
+                exp_ms = parse_stamp(exp)
+                if exp_ms is None:
+                    at_ms = parse_stamp(at)
+                    try:
+                        ttl_ms = int(ttl) if ttl else 300000
+                    except (ValueError, TypeError):
+                        ttl_ms = 300000
+                    exp_ms = at_ms + ttl_ms if at_ms else None
+                cache = [ratio, exp_ms]
             if used and room:
-                return [used, min(limit or room, room), room]
+                return [used, min(limit or room, room), room], cache
             if used and not alone:
                 alone = [used, None, None]
-        return alone
+        return alone, cache
+
+    def context(self, uid):
+        """[tokens in use, tokens at which the agent shortens its context, tokens that the model takes], or None if its provider does not tell."""
+        return self.context_and_cache(uid)[0]
+
+    def plan_of(self, uid):
+        """[done, active, total] step counts of the thread's latest plan, without private step text."""
+        if not self.has_plans:
+            return None
+        rows = self.q("SELECT status,json_extract(payload_json,'$.steps') FROM {P}plans WHERE thread_id=? ORDER BY rowid DESC LIMIT 1", uid)
+        if not rows:
+            return None
+        try:
+            steps = json.loads(rows[0][1] or "[]")
+        except (ValueError, TypeError):
+            return None
+        if not isinstance(steps, list) or not steps:
+            return None
+        done = sum(1 for s in steps if isinstance(s, dict) and s.get("status") == "completed")
+        active = sum(1 for s in steps if isinstance(s, dict) and s.get("status") in ("running", "in_progress"))
+        return [done, active, len(steps)]
 
     def answered(self, request, item):
         """How the wait of a unit that works again has ended."""
@@ -507,7 +619,13 @@ class LiveFeed(Feed):
         for r in rows:
             if r[0] in self.units:
                 fresh = self.unit_row(r)
-                self.units[r[0]].update({k: fresh[k] for k in ("title", "mode", "model", "provider", "effort", "parent", "project")})
+                old_pr = self.units[r[0]].get("pr")
+                self.units[r[0]].update({k: fresh[k] for k in ("title", "mode", "model", "provider", "effort", "parent", "project", "branch", "pr")})
+                if fresh["pr"]:
+                    self.units[r[0]]["lines"] = fresh["lines"]
+                    if not first and fresh["pr"]["state"] == "merged" and (r[0], fresh["pr"]["n"]) not in self.merged_prs and (not old_pr or old_pr.get("state") != "merged"):
+                        self.merged_prs.add((r[0], fresh["pr"]["n"]))
+                        self.emit(now(), r[0], "merge", "merge", "ok", f"PR #{fresh['pr']['n']}")
             elif self.begun(r[0]):
                 self.add(r, first)
             else:
@@ -542,9 +660,43 @@ class LiveFeed(Feed):
             if pid in self.projects:
                 self.projects[pid]["work"] = n
         t = now()
-        self.limits = [x for x in self.latest_limits() if x["at"] > t - 7200000]
+        self.limits = self.with_burn([x for x in self.latest_limits() if x["at"] > t - 7200000], t)
         self.caravans = [{"name": told(n, 60), "next": ms(d)} for n, d in self.q(
             "SELECT title,next_run_at FROM scheduled_tasks WHERE enabled=1 AND next_run_at>? ORDER BY next_run_at LIMIT 6", iso(t))]
+
+    def with_burn(self, limits, t):
+        """Attach burn rate (%/hour) and estimated time to empty (ms) from recent limit samples in memory."""
+        cutoff = t - 7200000
+        for lim in limits:
+            at, left = lim.get("at") or t, float(lim.get("left") or 0)
+            pts = [p for p in self.limit_samples.get(lim["name"], ()) if p[0] >= cutoff]
+            if not pts or pts[-1][0] != at or pts[-1][1] != left:
+                pts.append((at, left))
+            self.limit_samples[lim["name"]] = pts[-120:]
+            if len(pts) < 2:
+                continue
+            t0, p0 = pts[0]
+            t1, p1 = pts[-1]
+            dt_hr = (t1 - t0) / 3600000
+            if dt_hr >= 0.12 and p0 - p1 > 0.5:
+                rate = min(200.0, round((p0 - p1) / dt_hr, 1))
+                lim["burn"] = rate
+                if left > 0:
+                    eta = int((left / rate) * 3600000)
+                    if not lim.get("resets") or t + eta < lim["resets"]:
+                        lim["eta"] = eta
+        return limits
+
+    def refresh_handoffs(self):
+        """Emit live provider_handoff events when a thread switches providers or transfers context."""
+        if not self.has_transfers:
+            return
+        rows = self.q("SELECT rowid,source_thread_id,target_thread_id,source_provider,target_provider,updated_at "
+                      "FROM {P}context_transfers WHERE rowid>? AND type='provider_handoff' ORDER BY rowid LIMIT 50", self.handoff_row)
+        for rid, src, dst, sp, tp, at in rows:
+            self.handoff_row = max(self.handoff_row, rid)
+            if dst in self.units:
+                self.emit(parse_stamp(at) or now(), dst, "handoff", "handoff", provider(tp or "", ""), provider(sp or "", ""), src=src)
 
     TARGET = "coalesce(" + ",".join(f"json_extract(payload_json,'$.input.{k}')" for k in GIVEN) + ")"
     COMMAND = f"substr({TARGET},1,400)"
@@ -766,6 +918,7 @@ class LiveFeed(Feed):
             self.drop()
             if threads:
                 self.refresh_commands()
+                self.refresh_handoffs()
             if time.time() - self.slow > 60:
                 self.refresh_slow()
             self.last_read, self.trouble = time.monotonic(), ""

@@ -1459,6 +1459,31 @@ class Live(unittest.TestCase):
         feed.refresh_slow()
         self.assertEqual([x["name"] for x in feed.state()["limits"]], ["Claude (claude-work) · Weekly", "Claude (claudeAgent) · 5 hours", "Claude (claudeAgent) · Weekly"])
 
+    def test_live_environment_uses_the_sending_nodes_record(self):
+        (self.home / "environment-id").write_text("local")
+        with mock.patch.dict(os.environ, T3_URL="https://t3.example"):
+            self.feed.refresh_slow()
+        self.x("CREATE TABLE peer_environment_links(environment_id,label,expires_at,last_reached_at,last_error,fenced)")
+        self.x("INSERT INTO peer_environment_links VALUES('other','Workshop',?,NULL,NULL,1)", iso(now() + 60000))
+        for col in ("subagent_id", "thread_id", "updated_at", "payload_json"):
+            self.x(f"ALTER TABLE {P}subagents ADD COLUMN {col}")
+        t = iso(now())
+        # A local and remote agent can have the same thread ID.
+        record = {"remoteChild": {"environmentId": "other", "threadId": "b", "title": "Job abroad"}}
+        self.x(f"INSERT INTO {P}subagents VALUES(NULL,'pending',?,NULL,'task','a',?,?)", t, t, json.dumps(record))
+        local = server.snapshot(self.feed, None)
+        self.assertEqual(local["environments"][0]["working"], 0)
+        self.assertNotIn("Job abroad", json.dumps(local))
+        remote = server.snapshot(self.feed, "other")
+        self.assertEqual([u["status"] for u in remote["units"]], ["queued"])
+        self.assertEqual(remote["units"][0]["link"], "https://t3.example/other/b")
+        self.assertEqual(remote["projects"][0]["name"], "harbor")
+        self.x(f"UPDATE {P}subagents SET status='waiting' WHERE subagent_id='task'")
+        self.assertEqual(server.snapshot(self.feed, "other")["environments"][0]["working"], 1)
+        self.x("DELETE FROM peer_environment_links")
+        self.assertEqual(server.snapshot(self.feed, "other")["units"], [])
+        self.assertEqual(self.unit("b")["title"], "Task b")
+
     def test_the_link_follows_the_t3_server(self):
         (self.home / "environment-id").write_text("env1\n")
         with mock.patch.dict(os.environ):
@@ -1708,6 +1733,23 @@ class Web(unittest.TestCase):
                 self.assertEqual((state["run"], events["run"]), (server.Handler.run,) * 2)
                 self.assertTrue({"units", "cursor"} <= set(state) and "cursor" in events)
 
+    def test_linked_snapshots_do_not_borrow_local_data(self):
+        with mock.patch.object(server.Handler, "feed", DemoFeed()), mock.patch.object(server.Handler, "machine", DemoMachine()):
+            local = self.told("api/state")
+            peer = self.told("api/state?env=studio")
+            self.assertEqual(peer["environment"], "studio")
+            self.assertEqual(len(peer["units"]), local["environments"][0]["working"])
+            self.assertNotIn("machine", peer)
+            self.assertFalse(peer["limits"] or peer["refused"] or peer["music"])
+            for gone in ("", "removed"):
+                state = self.told("api/state?env=" + gone)
+                self.assertEqual((state["units"], state["projects"]), ([], []))
+            for route in ("events", "unit", "console", "days", "history"):
+                with self.assertRaises(urllib.error.HTTPError) as err:
+                    self.get(f"api/{route}?env=studio&id=demo-3")
+                self.assertEqual(err.exception.code, 404)
+                err.exception.close()
+
     def test_every_start_of_the_server_has_its_own_mark(self):
         say = [sys.executable, "-c", "import server; print(server.Handler.run)"]
         marks = [subprocess.run(say, cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip() for _ in range(2)]
@@ -1777,6 +1819,45 @@ class Web(unittest.TestCase):
         feed.units[uid]["title"] = "Paint the door \ud83d"
         with mock.patch.object(server.Handler, "feed", feed), mock.patch.object(server.Handler, "machine", DemoMachine()):
             self.assertEqual({u["id"]: u["title"] for u in self.told("api/state")["units"]}[uid], "Paint the door ?")
+
+
+class Telemetry(Live):
+    def test_pr_cache_plan_handoff_merge_and_burn(self):
+        t = now()
+        self.x(f"CREATE TABLE {P}plans(thread_id,status,payload_json)")
+        self.x(f"CREATE TABLE {P}context_transfers(source_thread_id,target_thread_id,type,source_provider,target_provider,updated_at)")
+        self.start()
+        pr_open = {"number": 42, "url": "https://private.example/pr/42",
+                   "snapshot": {"state": "open", "title": "Secret PR title", "isDraft": False, "additions": 320, "deletions": 45,
+                                "changedFiles": 7, "checksState": "passing", "reviewDecision": "approved", "mergeability": "mergeable"}}
+        self.x(f"UPDATE {P}threads SET updated_at=?,payload_json=? WHERE thread_id='a'",
+               iso(t), json.dumps({"modelSelection": {"model": "claude-opus-5-6"}, "branch": "feat/castle-fx", "pullRequests": [pr_open]}))
+        self.x(f"INSERT INTO {P}plans VALUES('a','active',?)",
+               json.dumps({"steps": [{"status": "completed", "text": "Secret step 1"}, {"status": "running", "text": "Secret step 2"}, {"status": "pending", "text": "Secret step 3"}]}))
+        self.turn("one", usedTokens=120000, maxTokens=200000, inputTokens=100000, cachedInputTokens=84000, updatedAt=iso(t))
+        self.tick()
+        u = self.unit("a")
+        self.assertEqual(u["branch"], "feat/castle-fx")
+        self.assertEqual(u["plan"], [1, 1, 3])
+        self.assertEqual(u["cache"][0], 0.84)
+        self.assertEqual((u["pr"]["n"], u["pr"]["checks"], u["pr"]["review"], u["pr"]["add"]), (42, "pass", "approved", 320))
+        dumped = json.dumps(self.feed.state())
+        self.assertNotIn("Secret PR title", dumped)
+        self.assertNotIn("private.example", dumped)
+        self.assertNotIn("Secret step", dumped)
+        # Merge and provider handoff emit live events
+        pr_merged = {**pr_open, "snapshot": {**pr_open["snapshot"], "state": "merged"}}
+        self.x(f"UPDATE {P}threads SET updated_at=?,payload_json=? WHERE thread_id='a'",
+               iso(t + 1000), json.dumps({"modelSelection": {"model": "claude-opus-5-6"}, "pullRequests": [pr_merged]}))
+        self.x(f"INSERT INTO {P}context_transfers VALUES('a','a','provider_handoff','claude','codex',?)", iso(t + 1000))
+        evs = self.tick()
+        self.assertIn(("a", "merge", "merge", "ok", "PR #42"), evs)
+        self.assertIn(("a", "handoff", "handoff", "codex", "claude"), evs)
+        # Burn rate calculation from observed limit samples
+        self.feed.with_burn([{"name": "Claude · 5-hour", "left": 60.0, "resets": t + 5 * 3600000, "at": t - 1800000}], t - 1800000)
+        lims = self.feed.with_burn([{"name": "Claude · 5-hour", "left": 50.0, "resets": t + 5 * 3600000, "at": t}], t)
+        self.assertEqual(lims[0]["burn"], 20.0)
+        self.assertEqual(lims[0]["eta"], 9000000)
 
 
 if __name__ == "__main__":

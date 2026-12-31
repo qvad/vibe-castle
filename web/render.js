@@ -1,6 +1,7 @@
 import { G, PAL, PROVIDER_COLOR } from "./palette.js";
 import { TextDrawer } from "./draw_text.js";
 import { TileDrawer } from "./draw_tiles.js";
+import { Builders } from "./builders.js";
 import { HALLS_Y, HALL_STEP } from "./halls.js";
 
 const TEXT_SIZES = [8, 16, 24, 32, 40, 48];
@@ -39,6 +40,7 @@ export class Renderer {
 
     this.textDrawer = new TextDrawer();
     this.tileDrawer = new TileDrawer();
+    this.builders = new Builders();
 
     this.ovStatic = document.createElement("canvas");
     this.ovCtx = this.ovStatic.getContext("2d", { alpha: false });

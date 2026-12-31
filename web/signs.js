@@ -54,7 +54,15 @@ export function drawEdges(ctx, drawer, { world, hover, tile: t, camX, camY, view
   for (const a of world.floors) {
     const key = `${a.hall}|${a.kind}`, px = Math.round(a.x * t - camX), py = Math.round(a.y * t - camY);
     if ((key !== at && !crowd.shops.has(key)) || px > viewW || py > viewH || px + a.w * t < 0 || py + a.h * t < 0) continue;
-    if (!text) { drawer.big(ctx, a.edge, 0, px, py, t / 16); continue; }
+    if (!text) {
+      if (a.w === 3) { drawer.big(ctx, a.edge, 0, px, py, t / 16); continue; }
+      const u = t / 16, sh = a.h * 16;
+      for (let i = 0; i < a.w; i++) {
+        const part = !i ? 0 : i === a.w - 1 ? 2 : 1;
+        drawer.part(ctx, a.edge, part * 16, 0, 16, sh, px + i * t, py, u);
+      }
+      continue;
+    }
     ctx.globalAlpha = 1;
     ctx.strokeStyle = PAL[a.ink];
     ctx.lineWidth = Math.max(1, t >> 3);

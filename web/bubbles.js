@@ -7,7 +7,7 @@ import { shortToolLabel } from "./explain.js";
 import { contextOf } from "./names.js";
 
 const LOUD = ["permission", "question", "block"], INK = "#140c1c";
-const SHIFTS = [0, -0.25, 0.25, -0.42, 0.42];
+const SHIFTS = [0, -0.25, 0.25, -0.5, 0.5, -0.78, 0.78];
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const shared = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x))
@@ -62,6 +62,7 @@ function* spots({ ax, ay, top, h, tile: t }, w) {
   }
   for (const s of SHIFTS) yield [ax - w / 2 + s * w, ay + t + gap];
   for (const storey of [1, 2]) for (const s of SHIFTS) yield [ax - w / 2 + s * w, top - gap - h - storey * (h + 6)];
+  for (const storey of [1, 2]) for (const s of SHIFTS) yield [ax - w / 2 + s * w, ay + t + gap + storey * (h + 6)];
 }
 
 /** Gives every bubble the cheapest of its places. What lies under it costs most, then a long tail, then a move. */

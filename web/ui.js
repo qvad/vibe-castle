@@ -250,7 +250,10 @@ export class UI {
         this.menuBody.append(workHead);
       }
       if (working.length === 0 && waiting.length === 0) {
-        this.menuBody.append(el("div", "c-gray", "All agents are resting."));
+        const empty = this.sim.environment && !units.length;
+        this.menuBody.append(el("div", "row-wrap c-gray", empty
+          ? "No delegated tasks to show. Select Environments to return to this node."
+          : "All agents are resting."));
       } else {
         for (const u of working) {
           const btn = this._makeNowRow(u, gfx);
@@ -333,6 +336,13 @@ export class UI {
       return;
     }
 
+    if (this.sim.environment) {
+      const peer = this.sim.environment;
+      box.append(el("div", "sec-title trunc", peer.name));
+      if (peer.lastReached) row("Last contact", fmtElapsed(Date.now() - peer.lastReached) + " ago", "c-gray", "c-cyan");
+      box.append(keyBtn(tv ? "" : "v ", "Environments", () => this.actions.openScreen("environments")));
+      return;
+    }
     const all = this.sim.limits;
     const maxLim = this.narrow ? 3 : 7;
     const some = all.length > (this.narrow ? 3 : 8) ? lowest(all, maxLim) : all;

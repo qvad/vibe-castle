@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hall workshop | Vibe Castle</title>
+<link rel="icon" href="./icon.png">
+<link rel="stylesheet" href="./fengshui.css">
+<body>
+  <header>
+    <img src="./icon.png" alt="" width="48" height="48">
+    <div><span class="brand">Vibe Castle</span><h1>Hall workshop</h1></div>
+    <span class="demo">Sample data</span>
+    <button id="motion" type="button">Pause animation</button>
+  </header>
+  <main>
+    <figure>
+      <canvas id="hall" role="img"></canvas>
+      <figcaption>
+        <canvas id="crest" width="17" height="20" aria-hidden="true"></canvas>
+        <strong id="element"></strong>
+        <label class="paths"><input id="paths" type="checkbox"> Show paths</label>
+      </figcaption>
+    </figure>
+    <form autocomplete="off">
+      <label for="name">Thread name</label>
+      <input aria-describedby="hint" id="name" type="text" required maxlength="120" dir="auto" spellcheck="false">
+      <button id="forge"><span class="icon hammer"></span><span id="action">Next thread</span></button>
+      <p id="hint">Edit the name to change the layout and crest.</p>
+      <div id="crew"></div>
+      <div class="meter">
+        <label for="context">Context</label>
+        <output for="context" id="tokens"></output>
+        <input id="context" type="range" min="0" max="400000" step="10000">
+        <span class="reading"><span class="icon book"></span><span id="books"></span></span>
+      </div>
+      <div class="meter">
+        <label for="lines">Pull request</label>
+        <output for="lines" id="changes"></output>
+        <input id="lines" type="range" min="0" max="2400" step="10">
+        <span class="reading"><span class="icon fire"></span><span id="heat"></span></span>
+      </div>
+    </form>
+    <section aria-labelledby="threads">
+      <div class="heading"><h2 id="threads">Sample threads</h2><button id="reset" type="button">Reset thread</button></div>
+      <div id="samples"></div>
+    </section>
+    <details>
+      <summary>How the hall changes</summary>
+      <p>The thread name sets the layout, wall color and crest. Edit the name and select Reforge hall to apply it. Each sample keeps your edits until you reset it or reload the page.</p>
+      <p>The desk has a side aisle. Beds stay away from the door. Beds and ponds never sit below the forge. The path to the mine stays clear.</p>
+      <p>Each reader gets a chair and a book. Workers take the desk, anvil and machine in that order. Resting agents use the beds. The library rug and forge floor grow with the shelves and fire.</p>
+      <p>The library gains a bookcase at 60,000 tokens and another at 200,000. The coals glow for 1 to 149 changed lines. The forge lights up at 150 lines and gives way to a hearth at 800. The rack shows one crate for every 150 changed lines, rounded up. It stops at nine crates.</p>
+    </details>
+  </main>
+  <script type="module" src="./fengshui_page.js"></script>
+</body>
+</html>

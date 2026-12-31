@@ -47,9 +47,14 @@ export function renderUnitPanel(ui) {
   const actRow = el("div", "row-left");
   actRow.append(keyBtn(tv ? "" : "f ", renderer.follow ? "Unfollow" : "Follow", () => actions.toggleFollow(), renderer.follow));
   const past = sim.mode === "replay";
-  if (!past) actRow.append(keyBtn(tv ? "" : "c ", "Console", () => actions.openSingleConsole(u.id)));
+  if (!past && !sim.environment) actRow.append(keyBtn(tv ? "" : "c ", "Console", () => actions.openSingleConsole(u.id)));
   if (u.link) actRow.append(keyBtn(tv ? "" : "o ", u.status === "waiting" && !past ? "Open in T3 to answer" : "Open in T3", () => window.open(u.link, "_blank", "noopener")));
   menuBody.append(actRow);
+  if (sim.environment) {
+    menuBody.append(el("div", "row-wrap c-cyan", sim.environment.name),
+      el("div", "row-wrap c-gray", "This node tracks the task. The other machine keeps its console and messages."));
+    return;
+  }
 
   const calls = (screens.consoleData[u.id] || []).slice(-2);
   if (calls.length && !past) {

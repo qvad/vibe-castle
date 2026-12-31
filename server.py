@@ -12,6 +12,7 @@ from socketserver import TCPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
 from demo import DemoFeed, DemoMachine
+from environments import snapshot
 from live import T3_HOME, LiveFeed
 from machine import Machine
 
@@ -66,11 +67,20 @@ class Handler(BaseHTTPRequestHandler):
         if urlparse(f"//{self.headers.get('Host', '')}").hostname not in ALLOWED:
             return self.reply(403, {"error": "host not allowed"})
         url = urlparse(self.path)
-        query = parse_qs(url.query)
+        query = parse_qs(url.query, keep_blank_values=True)
         arg = {k: v[0] for k, v in query.items()}
         try:
             if url.path == "/api/state":
-                return self.reply(200, {**self.feed.state(), **self.common(), "music": music()})
+                selected = arg.get("env")
+                state = snapshot(self.feed, selected)
+                if selected is None:
+                    state.update(self.common(), music=music())
+                else:
+                    state.update(run=self.run, music=[])
+                return self.reply(200, state)
+            if "env" in query and url.path.startswith("/api/"):
+                # Linked tasks are snapshots. Never look up a remote ID in the local database.
+                return self.reply(404, {"error": "not found"})
             if url.path == "/api/events":
                 return self.reply(200, {**self.feed.events(int(arg.get("after", 0))), **self.common()})
             if url.path == "/api/unit":

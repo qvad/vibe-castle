@@ -135,7 +135,8 @@ export class Screens {
     this.renderer = renderer;
     this.actions = actions;
     this.root = document.getElementById("screen-overlay");
-    this.active = null; // null | "consoles" | "tools" | "permissions" | "health" | "help"
+    this.active = null; // null | "consoles" | "tools" | "permissions" | "health" | "help" | "environments"
+    this.envIndex = 0;
     this.consoleUnitId = null; // when zoomed to one console full-size
     this.wallId = null; // the marked console of the wall
     this.consoleData = {}; // unitId -> [call]
@@ -186,6 +187,7 @@ export class Screens {
     this.view = view;
     this.root.replaceChildren();
     if (this.active === "help") renderHelpScreen(this.root, (t, b) => this._head(t, b), { el, instIcon, spriteIcon }, this.ui);
+    else if (this.active === "environments") this._renderEnvironments();
     else if (this.sim.mode === "replay") this._renderPast();
     else if (this.active === "consoles") this._renderConsoles();
     else if (this.active === "tools") this._renderTools();
@@ -194,6 +196,45 @@ export class Screens {
     // The page stays where it was read; a single console follows its newest line like a terminal.
     const body = this.root.querySelector(".scr-body");
     body.scrollTop = this.consoleUnitId && atEnd ? body.scrollHeight : top;
+  }
+
+  _renderEnvironments() {
+    const { environment, environments } = this.sim;
+    const body = el("div", "scr-body"), list = el("div", "env-list");
+    this.root.append(this._head("ENVIRONMENTS"), body);
+    body.append(list);
+    list.append(el("div", "sec-title", this.sim.demo ? "SAMPLE NODE" : "T3 CODE NODE"));
+    const row = (peer, index, detail) => {
+      const here = peer ? environment?.id === peer.id : !environment;
+      const button = el("button", "item-btn" + (!tv && this.envIndex === index ? " active" : ""));
+      if (here) button.setAttribute("aria-current", "page");
+      const line = el("span", "row");
+      const name = el("span", "row-left");
+      name.append(instIcon(peer ? "portal" : "levers", this.renderer.gfx),
+        el("span", "trunc c-white", peer ? peer.name : "This node"));
+      line.append(name);
+      if (here) line.append(el("span", "c-yellow", "Viewing"));
+      else if (peer?.status === "linked") line.append(el("span", "c-cyan", peer.working + " working"));
+      button.append(line, el("div", "env-status", detail));
+      button.onclick = () => {
+        if (here) return this.actions.back();
+        const url = new URL(location.href);
+        if (peer) url.searchParams.set("env", peer.id);
+        else url.searchParams.delete("env");
+        location.assign(url);
+      };
+      list.append(button);
+    };
+    row(null, 0, "Local threads, consoles and machine health");
+    list.append(el("div", "sec-title", "LINKED ENVIRONMENTS"));
+    list.append(el("div", "row-wrap c-gray", environments.length
+      ? "Each castle shows tasks this node sent to that machine. Other threads stay on the machine that runs them."
+      : "No links recorded. In T3 Code, turn on Linked environments under Settings → Labs on both machines. On this node, choose Link under Settings → Environments → Linked environments."));
+    const status = { linked: "Linked", error: "Last connection failed", expired: "Link expired" };
+    environments.forEach((peer, i) => {
+      const last = peer.lastReached ? " · Last contact " + fmtWhen(peer.lastReached, Date.now()) : "";
+      row(peer, i + 1, status[peer.status] + last);
+    });
   }
 
   _renderPast() {
@@ -479,11 +520,14 @@ export class Screens {
       for (const lim of this.sim.limits) {
         const { pct, color } = leftOf(lim);
         const r = el("div", "h-lim-row");
+        const meta = [];
+        if (lim.burn) meta.push(`-${lim.burn}%/h${lim.eta ? ` (empty in ${fmtElapsed(lim.eta)})` : ""}`);
+        if (lim.resets > this.sim.simTime) meta.push(`resets in ${fmtElapsed(lim.resets - this.sim.simTime)}`);
         r.append(
           el("span", "h-lim-name c-white", lim.name),
           el("span", `h-bar c-${color}`, bar(pct / 100)),
           el("span", `h-lim-pct c-${color}`, `${pct}% left`),
-          el("span", "h-lim-reset c-gray", lim.resets > this.sim.simTime ? `resets in ${fmtElapsed(lim.resets - this.sim.simTime)}` : ""),
+          el("span", "h-lim-reset c-gray", meta.join(" · ")),
         );
         body.append(r);
       }

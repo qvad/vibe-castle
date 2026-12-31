@@ -192,6 +192,14 @@ export function installTV(actions, calm, renderer, screens, ui, sound) {
     activity();
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const code = e.keyCode, back = code === 461 || e.key === "GoBack" || e.key === "BrowserBack";
+    // Zero is free on the TV remote. Keep the normal launcher on the live castle.
+    if (calm.on && (code === 48 || e.key === "0") && !e.repeat) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const env = query.has("env") ? "&env=" + encodeURIComponent(query.get("env")) : "";
+      location.replace("/fengshui.html?tv" + (quiet ? "&quiet" : "") + env);
+      return;
+    }
     if (!back && !arrows[code] && ![13, 19, 33, 34, 415, 179].includes(code) && e.key !== "Escape") return;
     e.preventDefault();
     e.stopImmediatePropagation();

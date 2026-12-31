@@ -226,9 +226,33 @@ class Feed:
                 if u["id"] in commands:
                     u["cmds"] = commands[u["id"]]
             busy = Counter(u["project"] for u in units if u["status"] == "working")
+            proj_lines, proj_pr, proj_ctx, proj_lead = {}, {}, {}, {}
+            for u in units:
+                pid = u["project"]
+                pr = u.get("pr")
+                u_lines = (pr["add"] + pr["del"]) if pr else (u.get("lines") or u.get("n", {}).get("edit", 0) * 18)
+                active = u["status"] in ("working", "waiting")
+                if active or pid not in proj_lines:
+                    proj_lines[pid] = max(proj_lines.get(pid, 0), u_lines)
+                if active and u.get("ctx") and u["ctx"][0]:
+                    proj_ctx[pid] = proj_ctx.get(pid, 0) + u["ctx"][0]
+                if active:
+                    lrank = (bool(u.get("parent")), u.get("born") or 0, u["id"])
+                    if pid not in proj_lead or lrank < proj_lead[pid][0]:
+                        seed = f"{u.get('title') or pid}::{u['branch']}" if u.get("branch") else (u.get("title") or pid)
+                        proj_lead[pid] = (lrank, seed)
+                if pr:
+                    cur = proj_pr.get(pid)
+                    rank = (pr.get("state") == "open", active, u.get("last") or 0)
+                    if not cur or rank > cur[0]:
+                        proj_pr[pid] = (rank, pr)
             recent = [b for b in self.recent if b["t"] > t - 14 * 86400000]
             used = {u["project"] for u in units} | {b["project"] for b in recent}
-            projects = sorted(({"id": i, "name": p["name"], "work": p["work"], "today": self.today[i], "active": busy[i]}
+            projects = sorted(({"id": i, "name": p["name"], "work": p["work"], "today": self.today[i], "active": busy[i],
+                                **({"lines": proj_lines[i]} if proj_lines.get(i) else {}),
+                                **({"ctx": proj_ctx[i]} if proj_ctx.get(i) else {}),
+                                **({"seed": proj_lead[i][1]} if i in proj_lead else {}),
+                                **({"pr": proj_pr[i][1]} if i in proj_pr else {})}
                                for i, p in self.projects.items()), key=lambda p: (not p["today"], -p["work"]))
             return {"now": t, "cursor": self.seq, "demo": self.demo,
                     "projects": [p for n, p in enumerate(projects) if n < 14 or p["id"] in used],
@@ -241,10 +265,22 @@ class Feed:
         """The known units among the first 12 ids, and how many calls of each."""
         return [i for i in ids[:12] if i in self.units], max(1, min(12, n))
 
+    def unit_meta(self):
+        out = {}
+        for i, u in self.units.items():
+            if u["status"] not in ("working", "waiting"):
+                continue
+            m = {k: u[k] for k in ("pr", "cache", "plan", "branch", "lines") if u.get(k) is not None}
+            if m:
+                out[i] = m
+        return out
+
     def events(self, after):
         with self.lock:
             first = self.log[0]["i"] if self.log else self.seq + 1
             if after > self.seq or after < first - 1:
                 return {"cursor": self.seq, "reset": True, "events": [], "cmds": self.commands()}
+            meta = self.unit_meta()
             return {"cursor": self.seq, "reset": False, "events": [e for e in self.log if e["i"] > after],
-                    "cmds": self.commands(), "ctx": {i: u["ctx"] for i, u in self.units.items() if u["ctx"] and u["status"] in ("working", "waiting")}}
+                    "cmds": self.commands(), "ctx": {i: u["ctx"] for i, u in self.units.items() if u["ctx"] and u["status"] in ("working", "waiting")},
+                    **({"meta": meta} if meta else {})}

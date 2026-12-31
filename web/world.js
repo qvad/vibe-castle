@@ -1,5 +1,6 @@
 import { G } from "./palette.js";
 import { hashStr, hashTile, lowest, mulberry32, providerOf } from "./names.js";
+import { sizes } from "./fengshui.js";
 import { buildSurface } from "./surface.js";
 import { GREAT, buildCommons, drawLimits } from "./commons.js";
 import { buildWorks } from "./works.js";
@@ -112,28 +113,76 @@ export class World {
   }
 
   /** Keep the whole catalogue for names, mine depth and stock, even for projects without a hall. */
-  syncProjects(projects, limits, works = false, needed = new Set(projects.map(p => p.id))) {
+  syncProjects(projects, limits, works = false, needed = new Set(projects.map(p => p.id)), hallMetrics = null) {
     let changed = works !== this.works;
     this.works = works;
     for (const p of projects) {
       const info = this.projectInfo.get(p.id);
       if (!info || info.pending) {
         const stockCount = Math.min(9, Math.floor((p.today || 0) / 4) + (hashStr(p.id) % 3) + 1);
-        this.projectInfo.set(p.id, { ...p, stockCount, digs: info?.digs });
+        const seed = p.seed || p.id, context = p.ctx || 0, lines = p.lines || 0;
+        const sz = sizes({ context, lines });
+        this.projectInfo.set(p.id, { ...p, stockCount, digs: info?.digs, seed, context, lines, pr: p.pr || null, _sig: `${seed}|${sz.cases}|${sz.fire}` });
         if (this.halls.has(p.id)) changed = true;
       } else {
         Object.assign(info, { name: p.name, today: p.today, active: p.active });
+        if (p.lines !== undefined) info.lines = p.lines;
+        if (p.pr !== undefined) info.pr = p.pr;
+        if (p.seed || p.ctx !== undefined) {
+          const seed = p.seed || info.seed || p.id, context = p.ctx ?? info.context ?? 0, lines = info.lines || 0;
+          const sz = sizes({ context, lines }), sig = `${seed}|${sz.cases}|${sz.fire}`;
+          if (this.halls.has(p.id) && info._sig && info._sig !== sig) changed = true;
+          info.seed = seed; info.context = context; info._sig = sig;
+        }
         const hall = this.halls.get(p.id);
-        if (hall && hall.name !== p.name) {
-          hall.name = p.name;
-          hall.label = String(p.name || p.id).toUpperCase();
+        if (hall) {
+          if (hall.name !== p.name) {
+            hall.name = p.name;
+            hall.label = String(p.name || p.id).toUpperCase();
+          }
+          if (p.pr !== undefined) hall.pr = p.pr;
         }
       }
     }
-    const prevLim = JSON.stringify(this.limits.map(l => [l.name, Math.round(l.left || 0)]));
+    if (hallMetrics && this._applyHallMetrics(hallMetrics)) changed = true;
+    const prevLim = JSON.stringify(this.limits.map(l => [l.name, Math.round(l.left || 0), l.burn || 0]));
     this.limits = (limits || []).map(l => ({ ...l }));
-    const nextLim = JSON.stringify(this.limits.map(l => [l.name, Math.round(l.left || 0)]));
+    const nextLim = JSON.stringify(this.limits.map(l => [l.name, Math.round(l.left || 0), l.burn || 0]));
     if (!this.assignHalls(needed, changed) && prevLim !== nextLim) drawLimits(this);
+  }
+
+  /** Apply live thread seed, context size and PR diff size to hall plans; keeps last layout while a hall goes idle. */
+  _applyHallMetrics(hallMetrics) {
+    let rebuild = false;
+    for (const [pid, m] of hallMetrics) {
+      const info = this.projectInfo.get(pid);
+      if (!info) continue;
+      if (m.pr !== undefined) {
+        info.pr = m.pr;
+        const hall = this.halls.get(pid);
+        if (hall) hall.pr = m.pr;
+      }
+      if (m.active === false) continue;   // don't reforge a hall just because its last dwarf finished and went to rest
+      const seed = m.seed || info.seed || pid;
+      const context = m.context || 0;
+      const lines = m.lines ?? info.lines ?? 0;
+      const sz = sizes({ context, lines });
+      const sig = `${seed}|${sz.cases}|${sz.fire}`;
+      if (this.halls.has(pid) && info._sig && info._sig !== sig) rebuild = true;
+      info.seed = seed;
+      info.context = context;
+      info.lines = lines;
+      info._sig = sig;
+    }
+    return rebuild;
+  }
+
+  /** Live-update hall layouts if workspace seed, bookcase count or forge tier crossed a threshold. */
+  syncHallMetrics(hallMetrics) {
+    if (!hallMetrics || !hallMetrics.size) return false;
+    if (!this._applyHallMetrics(hallMetrics)) return false;
+    this.build();
+    return true;
   }
 
   /** Keep occupied places in the rows we need. Reuse dark halls before opening another pair. */

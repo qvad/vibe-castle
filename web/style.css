@@ -64,6 +64,18 @@ html, body {
   font: inherit; color: var(--white); cursor: pointer; white-space: nowrap;
 }
 .status-health:hover { background: var(--dblue); }
+.environment-switch {
+  display: flex; align-items: center; gap: .5ch; max-width: 21ch; min-width: 2ch;
+  font: inherit; border: 0; background: none; padding: 0; cursor: pointer;
+}
+.environment-switch:hover { background: var(--dblue); }
+.compact .environment-switch span { display: none; }
+.env-list { width: min(72ch, 100%); margin: 1em auto; }
+.env-list .item-btn { border: 1px solid var(--dgray); padding: .65em 1ch; margin-top: .5em; }
+.env-list [aria-current] { border-color: var(--yellow); }
+.env-list .row-wrap { margin: .45em 0; }
+.env-list .env-status { margin-top: .35em; color: var(--gray); white-space: normal; }
+.env-list .active .env-status { color: var(--white); }
 .h-item { display: inline; white-space: pre; }
 .h-pct { display: inline-block; min-width: 4ch; }
 

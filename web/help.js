@@ -25,6 +25,8 @@ export function renderHelpScreen(root, headFn, helpers, ui) {
   // 1. A dwarf is an agent
   left.append(el("div", "sec-title", "A DWARF IS AN AGENT"));
   left.append(el("div", "row-wrap c-gray", "Every dwarf is one coding agent. Colour shows its AI provider."));
+  left.append(el("div", "row-wrap c-gray", tv ? "Select the castle name to switch environments."
+    : "Press V or select the castle name to switch environments."));
   const provRow = el("div", "row-wrap help-provs");
   for (const [p, label] of Object.entries(PROVIDER_LABEL)) {
     const col = PROVIDER_COLOR[p];

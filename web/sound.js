@@ -56,6 +56,14 @@ export const SOUNDS = {
   // his work is done: after the sound of the last job
   done: [4000, 0.6, () => [...[55, 60, 64].flatMap((n, i) => mallet(0.5 + 0.17 * i, n, 0.034, 0.65)), ...breath(0.7, 48, 0.02, 1.8)]],
   failed: [4000, 0.6, () => [[0, "tone", 72, 0.08, 0.5, { up: 0.012, to: 45 }], ...[64, 60, 57].flatMap((n, i) => mallet(0.2 + 0.42 * i, n, 0.034, 0.7))]],
+  // mason builders hammering timber and stone into place
+  build: [300, 0.22, (d, r) => [...wood(0, 145 + 30 * r(), 0.06, 0.08), ...wood(0.14, 190 + 25 * r(), 0.045, 0.07), [0.06, "tone", hz(OWN[Math.floor(r() * OWN.length)]), 0.016, 0.22, { up: 0.005 }]]],
+  // pull request merged: ascending celebratory chime
+  merge: [2500, 0.55, () => [...[55, 60, 64, 67].flatMap((n, i) => mallet(0.13 * i, n, 0.032, 0.65)), ...breath(0.2, 60, 0.018, 1.4)]],
+  // context handoff: warm passing fifth
+  handoff: [1500, 0.35, () => [...mallet(0, 62, 0.026, 0.55), ...mallet(0.18, 69, 0.026, 0.7), ...breath(0.1, 57, 0.014, 1.1)]],
+  // scheduled caravan arrives at the depot
+  caravan: [3000, 0.45, () => [...breath(0, 60, 0.026, 0.85), ...breath(0.25, 67, 0.024, 1.1), ...wood(0.55, 130, 0.045, 0.09)]],
 };
 SOUNDS.allowed = SOUNDS.answered = SOUNDS.go;
 

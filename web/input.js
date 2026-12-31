@@ -6,7 +6,7 @@ const CALM_STAY = new Set([" ", "g", "G", "m", "M", "+", "=", "-", "_"]);
 const GAME_KEYS = new Set([
   "c", "C", "t", "T", "b", "B", "e", "E", "u", "U", "a", "A", "l", "L", "?",
   "Enter", "Tab", "o", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown",
-  "w", "W", "s", "S", "d", "D", "h", "H", "f", "F",
+  "w", "W", "s", "S", "d", "D", "h", "H", "f", "F", "v", "V",
   "1", "2", "3", "4", "5", "6", "7", "8", "9",
 ]);
 
@@ -30,6 +30,18 @@ export function installInput({ canvas, overview, world, sim, renderer, screens, 
     if (k === " ") { e.preventDefault(); actions.togglePause(); return; }
     if (k === "g" || k === "G") { actions.toggleGfx(); return; }
     if (k === "m" || k === "M") { actions.nextSound(); return; }
+    if (k === "v" || k === "V") { actions.openScreen("environments"); return; }
+    if (screens.active === "environments") {
+      if (k === "Enter") screens.root.querySelector(".env-list .active")?.click();
+      else if (k === "ArrowDown" || k === "ArrowUp") {
+        const count = sim.environments.length + 1;
+        screens.envIndex = (screens.envIndex + (k === "ArrowDown" ? 1 : -1) + count) % count;
+        screens.render();
+        screens.root.querySelector(".env-list .active")?.scrollIntoView({ block: "nearest" });
+      } else return;
+      e.preventDefault();
+      return;
+    }
     if (k === "c" || k === "C") {
       if (ui.panel === "unit" && renderer.selectedId && !screens.active) actions.openSingleConsole(renderer.selectedId);
       else actions.openScreen("consoles");

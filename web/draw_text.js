@@ -2,6 +2,7 @@ import { CP437 } from "./tiles.js";
 import { G, PAL, PROVIDER_COLOR } from "./palette.js";
 import { drawWorksText } from "./works_draw.js";
 import { drawBubbles } from "./bubbles.js";
+import { drawBuildersText } from "./builders.js";
 import { bedOf, bubblesOf, doorSide } from "./draw_units.js";
 import { glyphOf } from "./plans.js";
 import { census, drawEdges, drawSigns } from "./signs.js";
@@ -131,6 +132,7 @@ export class TextDrawer {
       drawG(G.CARAVAN, "orange", car.x - 1, car.y, 0.9);
     }
 
+    if (r.builders) r.builders.sync(world, sim, nowMs, reducedMotion);
     drawSigns(ctx, this, r, crowd, nowMs, true);
 
     // Dwarves
@@ -177,6 +179,7 @@ export class TextDrawer {
       }
     }
 
+    if (r.builders) drawBuildersText(ctx, this, r, r.builders, nowMs);
     drawBubbles(ctx, this, r, nowMs, bubblesOf(r, units), true);
 
     for (const p of sim.particles) drawG(p.glyph, p.color, p.x, p.y, Math.max(0, p.ttl / p.maxTtl));

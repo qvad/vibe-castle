@@ -1485,6 +1485,51 @@ def land(g):
             check(ok, f"{state}: {name}")
 
 
+def environments(g):
+    """An environment changes the whole view, including the source of every request."""
+    page = g.page(1280, 780)
+    page.keyboard.press("v")
+    check(page.locator(".env-list button").count() == 3, "the demo has a node and two links")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    page.wait_for_url(g.base + "?env=studio")
+    page.wait_for_selector(".bg-live:text('DELEGATED')")
+    check(dbg(page)["halls"] == ["studio"] and len(dbg(page)["units"]) == 3, "the linked castle has only delegated tasks")
+    page.locator(".now-row").first.click()
+    check("other machine" in text(page) and "Console" not in page.locator("#menu-body").inner_text(),
+          "the unit panel explains why command output stays on the remote machine")
+    page.keyboard.press("c")
+    check(dbg(page)["screen"] == "unit", "the local console shortcut cannot look up a remote ID")
+    page.keyboard.press("Escape")
+    page.locator(".environment-switch").click()
+    page.locator(".env-list button").first.click()
+    page.wait_for_url(g.base)
+    page.wait_for_selector(".bg-live:text('LIVE')")
+    check(page.url == g.base, "This node restores the original feed")
+
+    phone = g.page(320, 650, **PHONE)
+    phone.locator(".environment-switch").tap()
+    phone.locator(".env-list button").nth(2).tap()
+    phone.wait_for_selector(".bg-pause:text('CHECK LINK')")
+    check(not dbg(phone)["units"] and not phone.evaluate(CUT, ["status-bar"]), "a failed link is distinct from a local castle on a phone")
+    phone.goto(g.base + "?env=removed")
+    phone.wait_for_selector(".bg-pause:text('CHECK LINK')")
+    check(not dbg(phone)["units"] and "Link removed" in phone.inner_text("#status-bar"), "a missing link keeps the local agents private")
+
+    requests = []
+    page.on("request", lambda r: requests.append(r.url) if "/api/" in r.url else None)
+    page.goto(g.base + "?tv&quiet&env=studio")
+    page.wait_for_selector("body.calm")
+    page.keyboard.press("0")
+    page.locator("#samples button").nth(4).wait_for()
+    page.keyboard.press("Escape")
+    page.wait_for_selector("body.calm")
+    page.wait_for_timeout(3300)
+    check(len(requests) >= 3 and set(requests) == {g.base + "api/state?env=studio"},
+          "TV returns to the selected link and refreshes only its snapshots", requests)
+    check(dbg(page)["sound"] == "off", "switching environments preserves quiet mode")
+
+
 def tv(g):
     """Wall display, remote keys, persistent focus and pointer coordinates."""
     p = g.page(1920, 1080, device_scale_factor=2, query="?tv&quiet")
@@ -1559,6 +1604,33 @@ def tv(g):
     check(dbg(p)["calm"], "the tour resumes automatically")
     p.keyboard.press("m")
     check(dbg(p)["sound"] == "off", "quiet stays silent even on the sound key")
+    key("0")
+    p.locator("#samples button").nth(4).wait_for()
+    selected = lambda: p.locator("#samples [aria-pressed=true]").inner_text()
+    crew = lambda: p.locator("#crew output").all_text_contents()
+    first = selected()
+    check(p.url.endswith("/fengshui.html?tv&quiet") and p.evaluate("document.documentElement.scrollHeight <= innerHeight"), "Zero opens the workshop and the samples fit on TV")
+    p.clock.fast_forward(4100)
+    check(selected() == first and crew() == ["3", "3", "0"] and p.inner_text("#books") == "3 bookcases",
+          "the library expands and a third reader sits down in the same hall")
+    p.clock.fast_forward(4000)
+    check(selected() == first and p.inner_text("#heat") == "Hearth · 9 crates", "the forge grows before the thread changes")
+    p.clock.fast_forward(4000)
+    check(selected() != first, "the workshop automatically changes threads")
+    key("ArrowLeft")
+    check(crew() == ["2", "3", "1"] and p.input_value("#lines") == "480", "the sample regains its starting values")
+    for number in "123":
+        key(number)
+    p.clock.fast_forward(12100)
+    check(selected() == first and crew() == ["3", "0", "2"] and p.input_value("#context") == "140000",
+          "the remote adjusts each activity and stops automatic changes")
+    key("ArrowRight")
+    key("ArrowUp")
+    check(selected() != first and p.locator("#paths").is_checked(), "the remote switches halls and shows the paths")
+    remote(461)
+    p.wait_for_url(g.base + "?tv&quiet")
+    p.wait_for_function("() => window.fort && window.fort.debug().calm")
+    check(dbg(p)["sound"] == "off", "Back from the workshop restores the silent castle")
     # The screen saver of an LG TV asks first. A stand-in for the TV asks here.
     p = g.page(960, 540, query="?tv&quiet", init="""window.said = [];
         window.PalmServiceBridge = class { call(to, text) { said.push([to.split("/").pop(), JSON.parse(text)]); if (to.includes("register")) window.ask = n => this.onservicecallback(JSON.stringify({ timestamp: n, state: "Active" })); } };""")
@@ -1670,7 +1742,7 @@ def sizes(g):
 
 
 def rooms(g):
-    """Every hall has the same places in the same order, on floors of their own; nothing on the map is named, and the help shows a picture of every kind of place."""
+    """Halls have lawful feng-shui layouts seeded by name/workspace, on floors of their own; builders assemble new or reforged halls; nothing on the map is named, and the help shows a picture of every kind of place."""
     page = g.page(1024, 664, device_scale_factor=2)
     check(page.locator("#first-hint").is_visible(), "the first visit begins with a hint")
     before = dbg(page)
@@ -1723,11 +1795,18 @@ def rooms(g):
     }"""):
         check(ok, name)
     for name, ok in page.evaluate("""async () => {
-      const [{ World }, { Simulation }, { setPath }, { census, wording }, { ROOMS, WORKSHOPS }, { SPRITES }] =
-        await Promise.all(['world', 'sim', 'path', 'signs', 'explain', 'sprites'].map(m => import(`/${m}.js`)));
+      const [{ World }, { Simulation }, { setPath }, { census, wording }, { ROOMS, WORKSHOPS }, { SPRITES }, { Builders }] =
+        await Promise.all(['world', 'sim', 'path', 'signs', 'explain', 'sprites', 'builders'].map(m => import(`/${m}.js`)));
       const world = new World(), sim = new Simulation(world), state = await (await fetch('/api/state')).json();
       state.units.forEach((u, n) => { if (u.status === 'done' && n % 2) Object.assign(u, { status: 'working', job: null }); });
       sim.applyState(state, true);
+      const builders = new Builders();
+      builders.sync(world, sim, 1000, false);
+      const initialBuilds = builders.active.size;
+      const firstId = world.projectOrder[0], firstInfo = world.projectInfo.get(firstId);
+      world.syncHallMetrics(new Map([[firstId, { seed: (firstInfo.seed || firstId) + '::reforged-workspace', context: 240000, lines: 1100 }]]));
+      builders.sync(world, sim, 2000, false);
+      const reforgeBuilds = builders.active.has(firstId) && builders.active.get(firstId).workers.length === 4;
       const halls = [...world.halls.values()], floors = id => world.floors.filter(a => a.hall === id), indoors = WORKSHOPS.filter(k => k !== 'mine');
       for (const h of halls) for (let n = 0; n < 40; n++) world.terminals.claim(h.id, `${h.id}-${n}`, h.id);   // every mine is dug as far as it goes
       const plan = h => floors(h.id).map(a => [a.kind, h.bounds.x < 42 ? a.x : 84 - a.x - a.w, a.y - h.bounds.y, a.w, a.h, a.edge, a.ink].join()).join('|');
@@ -1739,7 +1818,7 @@ def rooms(g):
       const words = [...world.signs, ...world.rackSigns].flatMap(s => wording(s, { world }, crowd, 60).filter(p => !p[2]).map(p => p[0].trim())).filter(t => t && !names.some(n => n.startsWith(t) || t.startsWith(n)));
       const known = new Set([...WORKSHOPS, ...ROOMS, 'hall', 'corridor', 'surface', undefined, null, '']);
       return Object.entries({
-        "all halls have one plan, mirrored at the corridor": halls.length > 3 && new Set(halls.map(plan)).size === 1 && plan(halls[0]).length > 50,
+        "halls get distinct lawful feng-shui layouts and builders reforge on workspace change": halls.length > 3 && new Set(halls.map(plan)).size > 1 && initialBuilds === 0 && reforgeBuilds,
         "every workshop has a floor and a bright edge of its own": kinds.length === indoors.length && indoors.every(k => kinds.includes(k)) && new Set(looks).size === kinds.length && looks.every(l => SPRITES[l]),
         "every place at work can be reached from the door, also in a mine dug to its end": spots.length > halls.length * 50 && !lost.length,
         "the first three at work stand on the floor of their workshop": first.length > halls.length * 14 && inside.length === first.length,
@@ -1995,8 +2074,8 @@ def understand(g):
     stress.context.close()
 
 
-PARTS = {f.__name__: f for f in (commands, order, health, quiet, works, land, understand, rooms, tv, sizes, instruments, calm, sound, late, places, quick, hands, permits, past, opening, looks, panels, replay, loss, unread, odd, consoles, keys, screens)}   # the longest first
-STAGED = {"commands", "unread", "sizes", "rooms", "instruments", "health", "works", "understand", "late", "order", "quiet", "calm", "sound", "quick", "consoles", "permits", "panels", "looks", "hands", "past", "opening", "odd"}
+PARTS = {f.__name__: f for f in (commands, order, health, quiet, works, land, understand, rooms, environments, tv, sizes, instruments, calm, sound, late, places, quick, hands, permits, past, opening, looks, panels, replay, loss, unread, odd, consoles, keys, screens)}   # the longest first
+STAGED = {"environments", "commands", "unread", "sizes", "rooms", "instruments", "health", "works", "understand", "late", "order", "quiet", "calm", "sound", "quick", "consoles", "permits", "panels", "looks", "hands", "past", "opening", "odd"}
 OUT.mkdir(exist_ok=True)
 some = sys.argv[1:] or list(PARTS)
 if len(some) == 1:

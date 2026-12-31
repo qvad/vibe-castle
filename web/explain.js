@@ -31,6 +31,7 @@ export function describeJob(sim, u) {
   if (u.status === "done") return { text: "Finished, resting", cls: "c-green", time: fmtElapsed(sim.simTime - (u.since || sim.simTime)) };
   if (u.status === "failed") return { text: "Failed, in the hospital", cls: "c-red", time: fmtElapsed(sim.simTime - (u.since || sim.simTime)) };
   if (u.status === "stopped") return { text: "Stopped", cls: "c-gray", time: fmtElapsed(sim.simTime - (u.since || sim.simTime)) };
+  if (sim.environment) return { text: sim.environment.name, cls: "c-cyan", time: fmtElapsed(sim.simTime - u.since) };
 
   const job = sim.jobOf(u);
   if (job && sim.mode === "replay") {
@@ -177,6 +178,19 @@ export function pickHoverTarget(world, sim, tx, ty, dwarf = null) {
   return null;
 }
 
+function prSummary(pr) {
+  if (!pr) return null;
+  const head = pr.draft ? `Draft PR #${pr.n}` : `PR #${pr.n}`;
+  const diff = (pr.add || pr.del) ? ` +${pr.add} -${pr.del}` : "";
+  const state = pr.state === "merged" ? "merged"
+    : pr.merge === "conflict" ? "conflict"
+    : pr.checks === "fail" ? "CI failing"
+    : pr.checks === "pass" ? (pr.review === "approved" ? "CI passing · Approved" : "CI passing")
+    : pr.checks === "pending" ? "CI running" : pr.state;
+  const color = pr.state === "merged" ? "magenta" : (pr.checks === "fail" || pr.merge === "conflict") ? "red" : pr.checks === "pass" ? "green" : "yellow";
+  return { text: `${head}${diff}${state ? ` · ${state}` : ""}`, color };
+}
+
 /** Builds { title, titleColor, lines: [{ text, color }] } with live numbers for a hover target. */
 export function describeTarget(world, sim, target, numbers = null) {
   if (!target) return null;
@@ -197,17 +211,30 @@ export function describeTarget(world, sim, target, numbers = null) {
     }
     const fill = contextOf(u.ctx);
     if (fill) lines.push({ text: `Context: ${fill.long}`, color: fill.color });
+    if (u.cache) {
+      const left = u.cache[1] ? u.cache[1] - sim.simTime : null;
+      const warm = u.cache[0] >= 0.25 && (left == null || left > 0);
+      const state = !warm ? "cooled" : left == null ? "warm" : left < 60000 ? `cooling (${fmtElapsed(left)} left)` : `warm (${fmtElapsed(left)} left)`;
+      lines.push({ text: `Cache: ${state}`, color: !warm ? "gray" : left != null && left < 60000 ? "cyan" : "yellow" });
+    }
+    if (u.plan && u.plan[2] > 0) lines.push({ text: `Plan: ${u.plan[0]}/${u.plan[2]} steps done`, color: u.plan[0] >= u.plan[2] ? "green" : "cyan" });
+    const prLine = prSummary(u.pr);
+    if (prLine) lines.push(prLine);
+    if (u.branch) lines.push({ text: `Workspace: ${u.branch}`, color: "gray" });
     return { title: num ? `#${num} ${u.name}` : u.name, titleColor: "yellow", lines };
   }
 
   if (target.type === "hall") {
     const name = sim.projectName(target.project).toUpperCase();
+    const hall = world.halls.get(target.project);
     const here = units.filter(u => u.project === target.project && (u.status === "working" || u.status === "waiting")), busy = here.length;
     const live = busy === 0 ? "No agents at work." : busy === 1 ? "1 agent at work." : `${busy} agents at work.`;
     const lines = [{ text: `A hall is a project. ${live}`, color: "white" }];
     const fills = here.map(u => ({ name: u.name, ...contextOf(u.ctx) })).filter(f => f.used).sort((a, b) => b.share - a.share);
     if (fills.length === 1) lines.push({ text: `Context: ${fills[0].long}`, color: fills[0].color });
     else if (fills.length) lines.push({ text: `Context: ${fmtTokens(fills.reduce((sum, f) => sum + f.used, 0))} tokens in ${fills.length} agents.${fills[0].pct == null ? "" : ` Fullest: ${fills[0].name}, ${fills[0].pct}%`}`, color: fills[0].color });
+    const prLine = prSummary(here.find(u => u.pr)?.pr || hall?.pr);
+    if (prLine) lines.push(prLine);
     return { title: name, titleColor: hallColor(world, target.project), lines };
   }
 
@@ -239,8 +266,9 @@ export function describeTarget(world, sim, target, numbers = null) {
     if (racks.length) {
       const parts = racks.map(lim => {
         const { pct } = leftOf(lim);
+        const burn = lim.burn ? `, -${lim.burn}%/h${lim.eta ? ` (~${fmtElapsed(lim.eta)} left)` : ""}` : "";
         const rst = lim.resets > sim.simTime ? `, resets in ${fmtElapsed(lim.resets - sim.simTime)}` : "";
-        return `${providerOf(lim).toUpperCase()} ${pct}% left${rst}`;
+        return `${providerOf(lim).toUpperCase()} ${pct}% left${burn}${rst}`;
       });
       lines.push({ text: parts.join(" · "), color: "yellow" });
     }
@@ -298,12 +326,15 @@ export function buildKeyGroups(ui) {
       name: "SHOW",
       items: [
         { k: "u", label: "Agents",      run: () => ui.actions.openPanel("units") },
-        { k: "c", label: "Consoles",    run: () => ui.actions.openScreen("consoles") },
-        { k: "t", label: "Tools",       run: () => ui.actions.openScreen("tools") },
-        { k: "b", label: "Permissions", run: () => ui.actions.openScreen("permissions") },
-        { k: "e", label: "Health",      run: () => ui.actions.openScreen("health") },
+        ...(ui.sim.environment ? [] : [
+          { k: "c", label: "Consoles",    run: () => ui.actions.openScreen("consoles") },
+          { k: "t", label: "Tools",       run: () => ui.actions.openScreen("tools") },
+          { k: "b", label: "Permissions", run: () => ui.actions.openScreen("permissions") },
+          { k: "e", label: "Health",      run: () => ui.actions.openScreen("health") },
+        ]),
         { k: "a", label: "Log",         run: () => ui.actions.openPanel("log") },
-        { k: "l", label: "Past days",   run: () => ui.actions.openPanel("legends") },
+        ui.sim.environment ? { k: "v", label: "Environments", run: () => ui.actions.openScreen("environments") }
+          : { k: "l", label: "Past days", run: () => ui.actions.openPanel("legends") },
       ],
     },
     {
