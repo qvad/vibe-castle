@@ -92,6 +92,26 @@ export class Simulation {
     }
   }
 
+  /** A row of halls moves down to make room for a deeper mine. Everybody moves with his row and goes on from there. */
+  _makeRoom() {
+    const { world } = this, had = new Map([...world.terminals.mines].map(([id, list]) => [id, list.length]));
+    let any = false;
+    for (let moved; (moved = world.deepen()); any = true) {   // for many commands at once one gallery is not enough
+      for (const u of this.activeUnits.values()) {
+        const dest = u.path.at(-1);
+        u.y = moved(u.y);
+        u.path = [];
+        this._syncUnitConsole(u);
+        if (!world.isWalkable(Math.round(u.x), Math.round(u.y))) place(u, chooseTarget(this, u, takenSpots(this.activeUnits, u.id)) || world.gateSpot);
+        else if (dest) setPath(world, u, { ...dest, y: moved(dest.y) });
+        if (this.jobOf(u)?.k === "command") routeUnit(this, u);
+      }
+    }
+    if (!any) return;
+    this.stones = []; this.flashes = []; this.particles = [];   // they fell where the rows were before
+    for (const [id, list] of world.terminals.mines) if (had.has(id)) world.terminals.onDig(id, list.slice(had.get(id)));
+  }
+
   unitInstrument(u) {
     if (!u) return null;
     if (u.blockEffect && u.blockEffect.until > this.simTime) return u.blockEffect.x || "console";
@@ -201,6 +221,7 @@ export class Simulation {
       const car = this.caravanPosition();
       if (car) this.addLog(`Scheduled task "${car.name}" waits on the western road.`, "orange");
     }
+    this._makeRoom();
   }
 
   /** What a waiting dwarf needs from you, in one line. A past day does not know what was asked. */
@@ -253,6 +274,7 @@ export class Simulation {
       if (this.jobOf(u)?.k === "command") routeUnit(this, u);
     }
     if (changed) this.syncHalls();
+    this._makeRoom();
   }
 
   setPaused(val) {
@@ -437,7 +459,10 @@ export class Simulation {
   startReplay(history) { createReplay(this, history); }
   exitReplay() {
     const saved = this.replay?.terminals;
-    if (this.replay) this.world.setHalls(this.replay.halls);
+    if (this.replay) {
+      this.world.needed = this.replay.needed;
+      this.world.setHalls(this.replay.halls);
+    }
     this.mode = "live"; this.replay = null; this.paused = false;
     this.world.setReplayMode(false);
     this.world.terminals.restore(saved || []);
@@ -467,6 +492,7 @@ export class Simulation {
     // Expire ok/fail console glow states
     const nowT = this.simTime;
     this.world.terminals.expire(nowT);
+    this._makeRoom();
 
     for (const u of this.activeUnits.values()) {
       if (u.sayTimer > 0) u.sayTimer = Math.max(0, u.sayTimer - dtSec);

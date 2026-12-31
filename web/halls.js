@@ -1,8 +1,8 @@
 // The hall of a project: workshops along the walls, a runner from the door on, and the stairs to the mine below it.
 import { GREAT } from "./commons.js";
 import { G } from "./palette.js";
-import { buildMine } from "./mine.js";
-import { HALL, HALL_FLOORS, HALL_PLACES, HALL_PLAN, HALL_ZONES, PIECES, furnish, lay } from "./plans.js";
+import { buildMine, digsOf } from "./mine.js";
+import { HALL, HALL_FLOORS, HALL_PLACES, HALL_PLAN, HALL_ZONES, PIECES, columnOf, furnish, lay } from "./plans.js";
 
 const HALL_THEMES = [
   { wall: "gray",    accent: "dyellow", ore: "yellow",  gem: "cyan",    oreGlyph: G.STAR },
@@ -14,16 +14,22 @@ const HALL_THEMES = [
   { wall: "gray",    accent: "magenta", ore: "magenta", gem: "cyan",    oreGlyph: G.STAR },
 ];
 
-/** The first row of the halls: their upper walls are the lower wall of the Great Hall. The next pair lies a hall, its mine and a row of rock below. */
-export const HALLS_Y = GREAT.y + GREAT.h - 1, HALL_STEP = 16;
+/**
+ * The first row of the halls: their upper walls are the lower wall of the Great Hall and the rooms beside it.
+ * The next row lies a hall, a mine of one gallery and a row of rock below, and further if a mine in this row is deeper.
+ * Four halls stand in a row: two at the corridor, and an outer one behind each, which is reached through it.
+ */
+export const HALLS_Y = GREAT.y + GREAT.h - 1, HALL_STEP = 16, IN_ROW = 4;
+const LEFT = { inner: 21, outer: 3 }, RIGHT = { inner: 44, outer: 62 };   // neighbours share a wall
 const STOCK_INKS = ["dyellow", "gray", "orange", "cyan", "yellow"];
 
-export function buildHall(world, info, side, row, orderIdx) {
+export function buildHall(world, info, orderIdx) {
+  const { y: top, h: step } = world.rows[(orderIdx / IN_ROW) | 0], side = orderIdx % 2 ? "right" : "left", outer = orderIdx % IN_ROW > 1;
   const pid = info.id, left = side === "left", dir = left ? -1 : 1;
   const no = orderIdx % HALL_THEMES.length, theme = HALL_THEMES[no], work = info.work || 0;
   const tier = work >= 80000 ? 3 : work >= 8000 ? 2 : 1;   // more work: a finer garden, and a longer mine
-  const box = { x: left ? 21 : 44, y: HALLS_Y + row * HALL_STEP, w: HALL.w, h: HALL.h };
-  const col = (c, w = 1) => left ? 22 + c : 62 - c - w, laneY = box.y + HALL.lane;
+  const box = { x: (left ? LEFT : RIGHT)[outer ? "outer" : "inner"], y: top, w: HALL.w, h: HALL.h };
+  const col = columnOf(side, box), laneY = box.y + HALL.lane;
   const spot = ([c, r, face]) => ({ x: col(c), y: box.y + r, ...(face ? { face: -dir * face } : {}) });
 
   world.room(box, "hall", pid, String(no), theme.wall);
@@ -31,7 +37,7 @@ export function buildHall(world, info, side, row, orderIdx) {
   for (const [kind, [c0, c1, r0, r1]] of Object.entries(HALL_ZONES)) {
     for (let c = c0; c <= c1; c++) for (let r = r0; r <= r1; r++) zone(kind, col(c), box.y + r);
   }
-  const doorX = left ? 39 : 44;
+  const doorX = left ? box.x + box.w - 1 : box.x;
   world.setTile(doorX, laneY, G.DOOR, "dyellow", { walk: true, kind: "door", proj: pid, furn: "door_side" });
 
   for (const [kind, ink, name, c, r] of HALL_FLOORS) {
@@ -64,18 +70,18 @@ export function buildHall(world, info, side, row, orderIdx) {
   }
 
   // Its name stands in the middle of the top wall, the context of its agents at work at the end of it
-  world.signs.push({ hall: pid, name: true, cx: left ? 32.35 : 51.65, x: left ? 25.6 : 44.9, y: box.y, w: 13.5 });
-  world.signs.push({ hall: pid, context: true, cx: left ? 23.9 : 60.1, x: left ? 22 : 58.2, y: box.y, w: 3.8 });
+  world.signs.push({ hall: pid, name: true, cx: box.x + (left ? 11.35 : 7.65), x: box.x + (left ? 4.6 : 0.9), y: box.y, w: 13.5 });
+  world.signs.push({ hall: pid, context: true, cx: box.x + (left ? 2.9 : 16.1), x: box.x + (left ? 1 : 14.2), y: box.y, w: 3.8 });
 
   const hall = {
-    id: pid, name: info.name, side, tier, theme, rooms, bounds: box, dug: [],
+    id: pid, name: info.name, side, outer, step, tier, theme, rooms, bounds: box, dug: [],
     label: String(info.name || pid).toUpperCase(),
     doorPos: { x: doorX, y: laneY, inX: doorX + dir },
     stock: { x: col(0, 3), y: box.y + 7 },
     stockCount: info.stockCount || 2,
   };
   world.halls.set(pid, hall);
-  info.digs = Math.max(info.digs || 0, tier - 1);
+  info.digs = digsOf(info);
   buildMine(world, hall, info.digs);
   drawStock(world, hall);
 }

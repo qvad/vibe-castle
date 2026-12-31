@@ -1,8 +1,9 @@
 // Calm view: full-window map, slow autonomous camera tour, and one status line at the bottom.
 import { GREAT } from "./commons.js";
-import { HALLS_Y, HALL_STEP } from "./halls.js";
+import { HALLS_Y } from "./halls.js";
+import { SIZES } from "./render.js";
 
-const GFX_SIZES = [16, 32, 48], TEXT_SIZES = [8, 16, 24, 32, 40, 48];
+const ALL_HALLS = 80;   // so many tiles show all four halls of a row
 const HOLD_S = 14, REST_S = 20, HINT_S = 5, FADE_S = 10, IDLE_S = 3;
 const HINT = "z or Escape: back. m: sound.";
 const mean = (list, k) => list.reduce((s, p) => s + p[k], 0) / list.length;
@@ -45,14 +46,7 @@ export class Calm {
     document.body.classList.remove("calm", "calm-idle");
     r.resize();
     if (!keep && s) {
-      const sizes = r.gfx ? GFX_SIZES : TEXT_SIZES;
-      if (r.gfx === s.gfx || sizes.includes(s.tile)) { r.tile = s.tile; r.camX = s.x; r.camY = s.y; r._savedView = s.savedView; r._clampCam(); }
-      else {
-        r.tile = sizes.reduce((a, b) => (Math.abs(b - s.tile) < Math.abs(a - s.tile) ? b : a), 16);
-        r.camX = Math.round(((s.x + r.viewW / 2) / s.tile) * r.tile - r.viewW / 2);
-        r.camY = Math.round(((s.y + r.viewH / 2) / s.tile) * r.tile - r.viewH / 2);
-        r._clampCam();
-      }
+      r.tile = s.tile; r.camX = s.x; r.camY = s.y; r._savedView = s.savedView; r._clampCam();
       r.selectedId = s.selected; r.follow = s.follow;
     } else if (keep) {
       r.follow = false;
@@ -107,10 +101,10 @@ export class Calm {
   }
 
   _fitHalls() {
-    const { gfx, viewW, viewH } = this.renderer;
-    const rows = this.world.hallRows;
-    return (gfx ? GFX_SIZES : TEXT_SIZES).reduce((best, size) =>
-      size >= 16 && size * GREAT.w <= viewW && size * (rows * HALL_STEP + 1) <= viewH ? size : best, 16);
+    const { viewW, viewH } = this.renderer, world = this.world, high = world.endOf(world.hallRows) - HALLS_Y + 1;
+    const wide = [...world.halls.values()].some(h => h.outer) ? ALL_HALLS : GREAT.w;   // whoever works there: the size must not change with the jobs
+    return SIZES.reduce((best, size) =>
+      size >= 16 && size * wide <= viewW && size * high <= viewH ? size : best, 16);
   }
 
   /**
@@ -121,7 +115,7 @@ export class Calm {
     const { viewW, viewH, tile } = this.renderer, wide = viewW / tile, high = viewH / tile, { width, halls } = this.world;
     const hall = halls.get(project);
     // At a shared scale the message can rotate between projects without moving the map. A rest has nobody to keep in sight.
-    const height = this.world.hallRows * HALL_STEP;
+    const height = this.world.rows ? this.world.endOf(this.world.hallRows) - HALLS_Y : Infinity;
     if (wide >= GREAT.w && high >= height + 1) {
       const up = hall ? Math.max(0, Math.ceil(HALLS_Y + height - high)) : 0;
       const left = (width - wide) / 2;
@@ -134,7 +128,7 @@ export class Calm {
     if (hall) {
       const { x: left, y: top, w, h } = hall.bounds;
       x = left + (w - 1) / 2;
-      y = high >= HALL_STEP ? top + (HALL_STEP - 1) / 2 : y < top + h ? top + (h - 1) / 2 : top + h + 2;
+      y = high >= hall.step ? top + (hall.step - 1) / 2 : y < top + h ? top + (h - 1) / 2 : top + h + 2;
     }
     if (wide >= 44 && Math.abs(x - width / 2) < 20) x = (width - 1) / 2;
     if (hall) {

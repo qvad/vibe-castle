@@ -3,11 +3,13 @@ import { hashStr, hashTile, lowest, mulberry32, providerOf } from "./names.js";
 import { buildSurface } from "./surface.js";
 import { GREAT, buildCommons, drawLimits } from "./commons.js";
 import { buildWorks } from "./works.js";
-import { HALLS_Y, HALL_STEP, addStockpileBlock, buildHall } from "./halls.js";
-import { growMine } from "./mine.js";
+import { HALLS_Y, HALL_STEP, IN_ROW, addStockpileBlock, buildHall } from "./halls.js";
+import { LEVEL_ROWS, digsOf, growMine, levelsOf } from "./mine.js";
 import { furnish, lay } from "./plans.js";
 import { Terminals } from "./terminals.js";
 import { joinWalls } from "./walls.js";
+
+const REST = 15 * 60 * 1000;   // how long a hall is kept for its project after the work there has ended, ms
 
 export class World {
   constructor() {
@@ -16,6 +18,10 @@ export class World {
     this.projectOrder = [];
     this.projectInfo = new Map();
     this.halls = new Map();
+    this.rows = [];           // of the halls: { y, h }
+    this.clock = () => Date.now();   // the time of the player, also while a past day runs by
+    this.needed = new Map();  // when each project last needed its hall, Infinity while it does
+    this.crowded = false;     // a mine needs more depth than its row has
     this.torches = [];  // flames of the text look: { x, y, hall }
     this.lights = [];   // what lights the rooms: { x, y, r, box, hall }
     this.beds = new Map();   // the tiles where somebody lies down: how many pixels lower he lies
@@ -136,27 +142,29 @@ export class World {
     if (!this.assignHalls(needed, changed) && prevLim !== nextLim) drawLimits(this);
   }
 
-  /** Keep occupied places in the rows we need. Reuse dark halls before opening another pair. */
+  /** Give every project a hall that needs one now or did so in the last minutes: a short break takes no room away.
+   *  Keep occupied places in the rows we need. Reuse the halls that are dark for longest before opening another row.
+   *  A row that is open is full, as long as there are projects for it. */
   assignHalls(needed, force = false) {
+    const now = this.clock(), last = id => this.needed.get(id) ?? 0;
+    for (const [id, t] of this.needed) if (t === Infinity && !needed.has(id)) this.needed.set(id, now);
     for (const id of needed) {
+      this.needed.set(id, Infinity);
       // An arrival or a replay can precede the first catalogue entry for this project.
       if (!this.projectInfo.has(id)) this.projectInfo.set(id, { id, name: id, pending: true });
     }
-    const count = Math.min(this.projectInfo.size, Math.max(2, Math.ceil(needed.size / 2) * 2));
+    const kept = new Set([...this.projectInfo.keys()].filter(id => now - last(id) < REST));
+    const count = Math.min(this.projectInfo.size, Math.max(1, Math.ceil(kept.size / IN_ROW)) * IN_ROW);
     const order = this.projectOrder.slice(0, count);
-    const missing = new Set(needed);
-    for (const id of order) missing.delete(id);
-    if (missing.size || order.length < count) {
-      for (const id of this.projectInfo.keys()) {
-        if (!missing.has(id)) continue;
-        const free = order.findIndex(p => !needed.has(p));
-        if (free < 0) order.push(id);
-        else order[free] = id;
-      }
-      for (const id of this.projectInfo.keys()) {
-        if (order.length >= count) break;
-        if (!order.includes(id)) order.push(id);
-      }
+    const dark = order.filter(id => !kept.has(id)).sort((a, b) => last(a) - last(b));
+    for (const id of kept) {
+      if (order.includes(id)) continue;
+      if (dark.length) order[order.indexOf(dark.shift())] = id;
+      else order.push(id);
+    }
+    for (const id of this.projectInfo.keys()) {
+      if (order.length >= count) break;
+      if (!order.includes(id)) order.push(id);
     }
     return this.setHalls(order, force);
   }
@@ -168,11 +176,37 @@ export class World {
     return true;
   }
 
-  get hallRows() { return Math.max(1, Math.ceil(this.projectOrder.length / 2)); }
+  get hallRows() { return this.rows.length; }
+  /** The row below the first n rows of halls. */
+  endOf(n) { const last = this.rows[Math.min(n, this.rows.length) - 1]; return last ? last.y + last.h : HALLS_Y; }
+  /** How many rows of halls, from the first on, fit in so many tiles. At least one. */
+  rowsIn(high) {
+    let n = 1;
+    while (n < this.rows.length && this.endOf(n + 1) - HALLS_Y <= high) n++;
+    return n;
+  }
+
+  _layRows() {
+    this.rows = [];
+    for (let i = 0; i < Math.max(1, this.projectOrder.length); i += IN_ROW) {
+      const digs = this.projectOrder.slice(i, i + IN_ROW).map(id => digsOf(this.projectInfo.get(id)));
+      this.rows.push({ y: this.endOf(this.rows.length), h: HALL_STEP + LEVEL_ROWS * levelsOf(Math.max(0, ...digs)) });
+    }
+  }
+
+  /** Makes room for a mine that has none left. Gives a function that tells where a row of the map has moved to, or null when nothing had to be done. */
+  deepen() {
+    if (!this.crowded) return null;
+    const before = this.rows;
+    this.build();
+    return y => { const n = before.findLastIndex(r => y >= r.y); return n < 0 ? y : y + this.rows[n].y - before[n].y; };
+  }
 
   build() {
+    this._layRows();
+    this.crowded = false;
     const rows = this.hallRows;
-    const h = Math.max(74, HALLS_Y + rows * HALL_STEP + 2);
+    const h = this.endOf(rows) + 2;
     this._alloc(84, h);
     this.halls.clear();
     this.torches = [];
@@ -201,7 +235,7 @@ export class World {
     if (this.works) buildWorks(this);
     buildCommons(this);
     this._buildCorridor(rows);
-    this.terminals.rebuild(() => this.projectOrder.forEach((pid, i) => buildHall(this, this.projectInfo.get(pid), i % 2 === 0 ? "left" : "right", (i / 2) | 0, i)));
+    this.terminals.rebuild(() => this.projectOrder.forEach((pid, i) => buildHall(this, this.projectInfo.get(pid), i)));
 
     // Hidden Platino nook in the far south-eastern deep rock (never connected to any hall)
     this.platinoPos = { x: this.width - 3, y: this.height - 3 };
@@ -217,7 +251,7 @@ export class World {
 
   /** From the gate through the Great Hall down between the halls: a runner in the middle, lamps beside the doors. */
   _buildCorridor(rows) {
-    const from = GREAT.y + GREAT.h, end = HALLS_Y + rows * HALL_STEP - 2, wall = (x, y) => this.setTile(x, y, G.V2, "gray", { wset: "corridor", kind: null, proj: null });
+    const from = GREAT.y + GREAT.h, end = this.endOf(rows) - 2, wall = (x, y) => this.setTile(x, y, G.V2, "gray", { wset: "corridor", kind: null, proj: null });
     for (let x = 40; x <= 43; x++) this.setTile(x, 12, G.FDOT, "dgray", { walk: true, kind: "corridor", proj: null });
     for (let y = from; y <= end; y++) {
       for (let x = 40; x <= 43; x++) this.setTile(x, y, x === 41 || x === 42 ? G.SHADE1 : G.FDOT, x === 41 || x === 42 ? "dred" : "dgray", { walk: true, kind: "corridor", proj: null, alpha: x === 41 || x === 42 ? 0.6 : 1 });
@@ -228,7 +262,7 @@ export class World {
     for (let x = 39; x <= 44; x++) wall(x, end + 1);
     const box = { x: 39, y: from, w: 6, h: end - from + 2 };
     for (let row = 0; row < rows; row++) {
-      const y0 = HALLS_Y + row * HALL_STEP;
+      const y0 = this.rows[row].y;
       for (const x of [40, 43]) {
         for (const y of [y0 + 2, y0 + 7]) {
           furnish(this, "lamp", x, y);

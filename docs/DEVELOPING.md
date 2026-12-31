@@ -105,7 +105,7 @@ The hand also knows `decline`, `answer`, `key` and `stop`. Use only made-up word
 
 - `python3 sound/mix.py` renders the game's sound effects in sequence and reports their levels. It needs Playwright with Chromium and ffmpeg. The films use the same mixer.
 - `python3 sound/mix.py piece FILE NAME` trims a recording, sets its level to suit the sounds and saves it as `web/music/NAME.mp3` for the game to play. It also uses ffprobe. Git ignores the folder.
-- `python3 tools/make_sprites.py` needs Pillow. It packs 451 named sprites into `web/gfx/sprites.png` and writes `web/sprites.js` and `web/icon.png`. The index gives each sprite's position and frame count. It adds width and height for sizes other than 16 × 16 px.
+- `python3 tools/make_sprites.py` needs Pillow. It packs 473 named sprites into `web/gfx/sprites.png` and writes `web/sprites.js` and `web/icon.png`. The index gives each sprite's position and frame count. It adds width and height for sizes other than 16 × 16 px.
 - `tools/sprite_kit.py` holds the DB16 palette and helpers for source tiles, pixel maps and colour changes. `tools/pixels.py` draws on a canvas of any size. See [the tile sources](../tools/dawnlike/SOURCE.md).
 - The pictures come from `tools/art_ui.py`, `tools/art_surface.py`, `tools/art_walls.py`, `tools/art_rooms.py`, `tools/art_floors.py`, `tools/art_furniture.py`, `tools/art_commons.py` and `tools/art_mine.py`.
 - `python3 tools/make_font.py` needs fontTools. It builds the 256 CP437 tiles in `web/tiles.js` and the panel font `web/fort.ttf` from `tools/unscii/unscii-8.hex`, `tools/unscii/unscii-16.hex` and the builder's own glyphs. See [the font sources](../tools/unscii/SOURCE.md).

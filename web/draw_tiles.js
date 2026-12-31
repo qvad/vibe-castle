@@ -3,7 +3,6 @@ import { G, PAL } from "./palette.js";
 import { SPRITES } from "./sprites.js";
 import { SURFACE_ROWS, drawSurfaceLive, drawSurfaceOver, drawSurfaceStatic } from "./draw_surface.js";
 import { drawDwarf, drawOverheads, unitsInSight } from "./draw_units.js";
-import { HALL_STEP } from "./halls.js";
 import { LightPainter, SHINE_REACH, shineOf } from "./light.js";
 import { RockPainter, isEarth } from "./rock.js";
 import { census, drawEdges, drawSigns } from "./signs.js";
@@ -12,6 +11,7 @@ import { fade, lift } from "./stones.js";
 import { drawAprons, drawWall } from "./walls.js";
 
 const FLOOR_SPR = { corridor: "floor_corridor", great: "floor_great", dormitory: "floor_dorm", infirmary: "floor_infirm" };
+const MOST_PIXELS = (globalThis.navigator?.maxTouchPoints ? 16 : 60) * 1e6;   // of one picture: phones and tablets take no larger one
 const NIGHT = 0.5;   // how dark a hall is where nobody works
 const STOCK_X = [3, 18, 33], STOCK_Y = [24, 14, 4];   // where the blocks lie on the rack, the lowest shelf first
 
@@ -68,7 +68,9 @@ export class TileDrawer {
       this.flat = world.decor.filter(d => d.flat);
       this.standing = world.decor.filter(d => !d.flat && !d.live && !d.over).sort((a, b) => a.row - b.row);
     }
-    this.still.update(world, t, (ctx, box) => this._paint(ctx, world, t, box, rock, light));
+    // Between two whole sizes the picture is painted twice as large, where all its pixels are whole. A screen with two dots for each pixel shows them as they are.
+    const large = t % 16 && t > 8 && world.width * world.height * 4 * t * t <= MOST_PIXELS ? 2 * t : t;
+    this.still.update(world, large, (ctx, box) => this._paint(ctx, world, large, box, rock, light));
   }
 
   _paint(ctx, world, t, box, rock, light) {
@@ -119,18 +121,20 @@ export class TileDrawer {
 
   /** Halls where nobody works lie in the dark, and so do their mines. The light goes and comes slowly. */
   _drawDusk(ctx, r, crowd, nowMs) {
-    const { world, tile: t, camX, camY } = r, step = r.reducedMotion ? 1 : Math.min(1, Math.max(0, nowMs - this._then) / 900);
+    const { world, tile: t, camX, camY } = r, share = r.reducedMotion ? 1 : Math.min(1, Math.max(0, nowMs - this._then) / 900);
     this._then = nowMs;
-    for (const { id, side, bounds: b } of world.halls.values()) {
+    for (const { id, side, outer, step, bounds: b } of world.halls.values()) {
       const slot = world.idx(b.x, b.y);
       const want = crowd.halls.has(id) ? 0 : NIGHT, was = this._dusk.get(slot) ?? want;
-      const dark = Math.abs(want - was) < 0.01 ? want : was + (want - was) * step;
+      const dark = Math.abs(want - was) < 0.01 ? want : was + (want - was) * share;
       this._dusk.set(slot, dark);
       if (!dark) continue;
-      const left = side === "left", beside = left ? 0 : b.x + b.w;
+      // The wall between two halls belongs to the inner one, and the rock out to the edge of the map to the outer one
+      const left = side === "left", x0 = left ? b.x : b.x + 1, end = left ? 0 : b.x + b.w;
       ctx.globalAlpha = dark;
       ctx.fillStyle = "#09070d";
-      for (const [x, y, w, h] of [[b.x, b.y, b.w, b.h], [left ? b.x : b.x + 1, b.y + b.h, b.w - 1, HALL_STEP - b.h], [beside, b.y, left ? b.x : world.width - beside, HALL_STEP]]) {
+      for (const [x, y, w, h] of [outer ? [x0, b.y, b.w - 1, b.h] : [b.x, b.y, b.w, b.h], [x0, b.y + b.h, b.w - 1, step - b.h],
+        ...(outer ? [[end, b.y, left ? b.x : world.width - end, step]] : [])]) {
         ctx.fillRect(x * t - camX, y * t - camY, w * t, h * t);
       }
     }

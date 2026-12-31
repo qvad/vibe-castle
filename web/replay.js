@@ -14,6 +14,7 @@ export function createReplay(sim, history) {
   sim.replayLog = [];
   sim.replay = {
     halls: sim.replay?.halls || sim.world.projectOrder,
+    needed: sim.replay?.needed || sim.world.needed,
     terminals: sim.replay?.terminals || sim.world.terminals.save(),
     day: history.day, from: history.from, to: history.to, speed: 300,
     time: firstT, events, evIdx: 0, rawUnits, units: new Map(), counts: {}, fails: 0, blocks: 0,
@@ -65,6 +66,7 @@ export function seekReplay(sim, targetT) {
   for (const [idx, st] of stateByIdx) {
     if (isBusy(st) && rp.rawUnits[idx]) needed.add(rp.rawUnits[idx].project);
   }
+  sim.world.needed = new Map();
   sim.world.assignHalls(needed);
   const taken = new Set();
   for (const [uIdx, st] of stateByIdx) {

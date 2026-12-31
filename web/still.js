@@ -29,8 +29,11 @@ export class StillMap {
   }
 
   /** Copies the part that the camera sees. */
-  show(ctx, { camX, camY, viewW, viewH }) {
-    const x = Math.max(0, camX), y = Math.max(0, camY), w = Math.min(this.canvas.width, camX + viewW) - x, h = Math.min(this.canvas.height, camY + viewH) - y;
-    if (w > 0 && h > 0) ctx.drawImage(this.canvas, x, y, w, h, x - camX, y - camY, w, h);
+  show(ctx, { camX, camY, viewW, viewH, tile, dpr }) {
+    const k = this.tile / tile, x = Math.max(0, camX), y = Math.max(0, camY), w = Math.min(this.canvas.width / k, camX + viewW) - x, h = Math.min(this.canvas.height / k, camY + viewH) - y;
+    if (!(w > 0 && h > 0)) return;
+    ctx.imageSmoothingEnabled = k > dpr;   // it is made smaller
+    ctx.drawImage(this.canvas, x * k, y * k, w * k, h * k, x - camX, y - camY, w, h);
+    ctx.imageSmoothingEnabled = false;
   }
 }

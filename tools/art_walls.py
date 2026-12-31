@@ -5,7 +5,7 @@ A sprite is named after its arms: n, s and e, w for walls that show only the cap
 """
 from pixels import Pic
 
-ARMS = ["EW", "ew", "ns", "sE", "sW", "ne", "nw", "sEW", "new", "W", "E", "sw", "se", "nsW", "nsw", "nsE", "nse", "n", "s", "w", "e", "nsEw", "nseW", "nsew"]
+ARMS = ["EW", "ew", "ns", "sE", "sW", "ne", "nw", "sEW", "new", "W", "E", "sw", "se", "nsW", "nsw", "nsE", "nse", "n", "s", "w", "e", "nsEw", "nseW", "nsew", "sEw", "seW"]
 # the coloured line in the cap: light and dark. The seven last ones are the colours of the project halls.
 DYES = {
     "great": ("y", "o"), "dorm": ("u", "b"), "infirm": ("r", "p"), "corridor": ("d", "k"),
