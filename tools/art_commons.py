@@ -81,6 +81,13 @@ def keg_empty():
         "kdkkkkkkkkkkkkpk", "kdkkkkkkkkkkpkpk", "kpkkkkkkkkkpkkpk", ".kdkkkkkkppkkpk.", ".kpdkkkkkkkkppk.", "..kkpdddddppkk..", "....kkkkkkkk....", "................"])
 
 
+def keg_early():
+    """An open barrel of red wood with a last third of red wine: it was used ahead of pace."""
+    return Pic(16, 16).art(0, 0, [
+        "....kkkkkkkk....", "..kkrffffrrkk..", ".krfrrrrrrrrrpk.", ".kfrpkkkkkkprrk.", "krrpkkkkkkkkprpk", "kfrkkkpkkkkkkrpk", "kfrkkpkkkkkkkrpk", "kfrkkkkkkkkkkrpk",
+        "kfrkprrrrrrpkrpk", "krrkrfffrrrrkrpk", "krrprrrrrrrrprpk", ".krrprrrrrrprpk.", ".kprrpppppprrpk.", "..kkprrrrrppkk..", "....kkkkkkkk....", "................"])
+
+
 def keg_rack():
     """The wooden frame for ten barrels, five above five."""
     p = Pic(80, 36)
@@ -302,6 +309,7 @@ def commons(add):
     add("keg_yellow", keg("y", "w", "o"))
     add("keg_red", keg("r", "f", "p"))
     add("keg_empty", keg_empty())
+    add("keg_early", keg_early())
     add("keg_rack", keg_rack())
     add("larder", larder())
     add("table_feast", table())

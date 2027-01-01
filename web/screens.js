@@ -1,9 +1,18 @@
 import { BY_LABEL, INSTRUMENTS, MODE_LABEL, PROVIDER_COLOR, PROVIDER_NAME } from "./palette.js";
 import { SHEET, SPRITES } from "./sprites.js";
-import { contextOf, fmtElapsed, fmtTokens, fmtTook, fmtWhen, leftOf } from "./names.js";
+import { aheadOf, contextOf, fmtElapsed, fmtTokens, fmtTook, fmtWhen, leftOf } from "./names.js";
 import { healthView } from "./health.js";
 import { renderHelpScreen } from "./help.js";
 import { scale, tv } from "./tv.js";
+
+/** A bar for what is left of a limit. What was used ahead of pace is red. */
+export function limitBar(pct, color, ahead, cells, cls) {
+  const full = Math.round(pct * cells / 100), early = Math.min(cells - full, Math.round(ahead * cells / 100));
+  const bar = el("span", `${cls} c-${color}`, "█".repeat(full));
+  if (early) bar.append(el("span", "c-red", "▒".repeat(early)));
+  bar.append("░".repeat(cells - full - early));
+  return bar;
+}
 
 export function el(tag, cls, text) {
   const n = document.createElement(tag);
@@ -40,7 +49,7 @@ export function instIcon(instKey, gfx) {
 }
 
 export function dwarfIcon(u, gfx) {
-  const prov = ["claude", "codex", "gemini", "local"].includes(u.provider) ? u.provider : "other";
+  const prov = PROVIDER_COLOR[u.provider] ? u.provider : "other";
   const spr = u.parent ? `app_${prov}` : `dwarf_${prov}`;
   const col = u.status === "waiting" ? "yellow" : u.status === "failed" ? "red" : (PROVIDER_COLOR[u.provider] || "gray");
   return spriteIcon(spr, u.parent ? "☺" : "☻", col, gfx);
@@ -518,14 +527,14 @@ export class Screens {
       body.append(el("div", "c-gray", "None reported"));
     } else {
       for (const lim of this.sim.limits) {
-        const { pct, color } = leftOf(lim);
+        const { pct, color } = leftOf(lim), ahead = aheadOf(lim, this.sim.simTime);
         const r = el("div", "h-lim-row");
-        const meta = [];
+        const meta = ahead ? [`${ahead}% ahead of pace`] : [];
         if (lim.burn) meta.push(`-${lim.burn}%/h${lim.eta ? ` (empty in ${fmtElapsed(lim.eta)})` : ""}`);
         if (lim.resets > this.sim.simTime) meta.push(`resets in ${fmtElapsed(lim.resets - this.sim.simTime)}`);
         r.append(
           el("span", "h-lim-name c-white", lim.name),
-          el("span", `h-bar c-${color}`, bar(pct / 100)),
+          limitBar(pct, color, ahead, 20, "h-bar"),
           el("span", `h-lim-pct c-${color}`, `${pct}% left`),
           el("span", "h-lim-reset c-gray", meta.join(" · ")),
         );

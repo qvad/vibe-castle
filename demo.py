@@ -53,8 +53,8 @@ class DemoFeed(Feed):
              ("anchor-docs", 42000), ("sandbar", 26000), ("coral-bench", 15000), ("plankton", 12500), ("gull-notes", 9000), ("mooring", 6400), ("jetsam", 3900)]
     TASKS = ["Fix the login redirect", "Speed up image upload", "Write release notes", "Add dark mode to settings", "Find the memory leak", "Review the billing change",
              "Port the map to WebGL", "Clean up old migrations", "Translate the onboarding", "Test the backup restore", "Compare three search engines", "Plan the winter release"]
-    MODELS = [("claude", "claude-opus-5-6", "high"), ("claude", "claude-sonnet-5-6", "low"), ("codex", "gpt-5.6-luna", "xhigh"), ("gemini", "gemini-4-neon-high", None), ("local", "qwen3-coder", None)]
-    CONTEXT = {"claude": (217000, 1000000), "codex": (258400, 258400), "local": (262144, 262144)}   # at how many tokens the context is shortened, and how many the model takes; Gemini does not report them
+    MODELS = [("claude", "claude-opus-5-6", "high"), ("claude", "claude-sonnet-5-6", "low"), ("codex", "gpt-5.6-luna", "xhigh"), ("gemini", "gemini-4-neon-high", None), ("grok", "grok-4.5", "high"), ("local", "qwen3-coder", None)]
+    CONTEXT = {"claude": (217000, 1000000), "codex": (258400, 258400), "grok": (256000, 256000), "local": (262144, 262144)}   # at how many tokens the context is shortened, and how many the model takes; Gemini does not report them
 
     def __init__(self, seed=437, t=None):
         super().__init__(True)
@@ -88,13 +88,16 @@ class DemoFeed(Feed):
             self.add_block({"t": t - (n * n * 3 + 1) * 1700000, "u": uid, "title": unit["title"], "project": unit["project"], "x": "console", "w": program(command), "l": label, "by": by, "r": why})
         self.units["demo-1"]["mode"] = "ask"
         self.wait("demo-1", t - 8000, permission=True)
-        self.limits = [{"name": "Claude · Weekly", "left": 58.0, "resets": t + 4 * 86400000, "at": t, "burn": 3.8},
-                       {"name": "Codex · Weekly", "left": 91.0, "resets": t + 6 * 86400000, "at": t},
-                       {"name": "Gemini · 5-hour", "left": 12.0, "resets": t + 7200000, "at": t, "burn": 16.5, "eta": 2618000}]
+        week = 7 * 86400000
+        self.limits = [{"name": "Claude · Weekly", "left": 58.0, "resets": t + 4 * 86400000, "span": week, "at": t, "burn": 3.8},
+                       {"name": "Codex · Weekly", "left": 91.0, "resets": t + 6 * 86400000, "span": week, "at": t},
+                       {"name": "Gemini · 5-hour", "left": 12.0, "resets": t + 7200000, "span": 5 * 3600000, "at": t, "burn": 16.5, "eta": 2618000},
+                       {"name": "Grok · Weekly", "left": 34.0, "resets": t + 4 * 86400000, "span": week, "at": t}]
         self.tokens = [{"provider": "codex",  "total": 148200000, "input": 147100000, "cached": 141200000, "output": 1100000, "turns": 64},
                        {"provider": "local",  "total":  62400000, "input":  59800000, "cached":  52100000, "output": 2600000, "turns": 41},
                        {"provider": "gemini", "total":  34900000, "input":  34400000, "cached":  31800000, "output":  500000, "turns": 18},
-                       {"provider": "claude", "total":  19500000, "input":  19100000, "cached":  17600000, "output":  400000, "turns": 12}]
+                       {"provider": "claude", "total":  19500000, "input":  19100000, "cached":  17600000, "output":  400000, "turns": 12},
+                       {"provider": "grok",   "total":   8200000, "input":   8000000, "cached":   6900000, "output":  200000, "turns": 7}]
         self.caravans = [{"name": "Nightly report", "next": t + 90000}, {"name": "Weekly upkeep", "next": t + 5 * 3600000}]
         self._seed_telemetry(t)
 

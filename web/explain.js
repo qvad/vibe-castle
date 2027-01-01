@@ -1,6 +1,6 @@
 // One source of truth for plain-word job lines, "What is this?" cards, key groups, and Help.
 import { BY_LABEL } from "./palette.js";
-import { contextOf, fmtElapsed, fmtQuiet, fmtTokens, leftOf, providerOf } from "./names.js";
+import { aheadOf, contextOf, fmtElapsed, fmtQuiet, fmtTokens, leftOf, providerOf } from "./names.js";
 import { healthView } from "./health.js";
 
 const CLEAN = s => String(s || "").trim();
@@ -133,7 +133,7 @@ export const ROOM_TEXT = {
   door:      { title: "DOOR",       body: "An agent waits here when it needs you." },
   garden:    { title: "GARDEN",     body: "Nobody has to work here." },
   great:     { title: "GREAT HALL", body: "Agents that have finished rest here for two hours." },
-  racks:     { title: "LIMITS LEFT", body: "Ten barrels are a full limit. What a provider has used up is empty." },
+  racks:     { title: "LIMITS LEFT", body: "Ten barrels are a full limit. What a provider has used up is empty. Open red barrels were used ahead of pace: at an even pace they would still be full." },
   dormitory: { title: "DORMITORY",  body: "Agents that finished more than two hours ago sleep here. After twelve hours they leave." },
   infirmary: { title: "HOSPITAL",   body: "Agents whose last run failed lie here, with a red mark." },
   lodge:     { title: "BUILDERS' ROOM", body: "The builders wait here. When a hall gets a new owner or a new plan, they run there and rebuild it." },
@@ -284,10 +284,10 @@ export function describeTarget(world, sim, target, numbers = null) {
     const racks = world.hideLimits ? [] : world.racks;
     if (racks.length) {
       const parts = racks.map(lim => {
-        const { pct } = leftOf(lim);
+        const { pct } = leftOf(lim), ahead = aheadOf(lim, sim.simTime);
         const burn = lim.burn ? `, -${lim.burn}%/h${lim.eta ? ` (~${fmtElapsed(lim.eta)} left)` : ""}` : "";
         const rst = lim.resets > sim.simTime ? `, resets in ${fmtElapsed(lim.resets - sim.simTime)}` : "";
-        return `${providerOf(lim).toUpperCase()} ${pct}% left${burn}${rst}`;
+        return `${providerOf(lim).toUpperCase()} ${pct}% left${ahead ? `, ${ahead}% ahead of pace` : ""}${burn}${rst}`;
       });
       lines.push({ text: parts.join(" · "), color: "yellow" });
     }

@@ -42,7 +42,7 @@ export function modelFamily(model) {
   const s = String(model || "").toLowerCase();
   const known = [
     ["opus", "Opus"], ["sonnet", "Sonnet"], ["haiku", "Haiku"],
-    ["neon", "Neon"], ["flash", "Flash"], ["pro", "Pro"], ["gemini", "Gemini"],
+    ["neon", "Neon"], ["flash", "Flash"], ["pro", "Pro"], ["gemini", "Gemini"], ["grok", "Grok"],
     ["luna", "Luna"], ["codex", "Codex"], ["gpt", "Codex"],
     ["nemo", "Nemo"], ["qwen", "Qwen"], ["llama", "Llama"],
     ["mistral", "Mistral"], ["deepseek", "Deep"], ["claude", "Claude"],
@@ -143,6 +143,13 @@ export function lowest(limits, n) {
 export function leftOf(lim) {
   const pct = Math.max(0, Math.min(100, Math.round(lim.left ?? 0)));
   return { pct, color: pct < 10 ? "red" : pct < 25 ? "yellow" : "green" };
+}
+
+/** How many percent of a limit were used ahead of pace. At an even pace as much is left of a limit as of its time. Less than 5% does not count, nor does a limit that does not tell its time. */
+export function aheadOf(lim, now) {
+  if (!(lim.span > 0) || !(lim.resets > now)) return 0;
+  const over = Math.round(Math.min(100, (lim.resets - now) * 100 / lim.span) - Math.max(0, lim.left ?? 0));
+  return over < 5 ? 0 : over;
 }
 
 /** The provider of a limit is the first word of its name: "Claude · Weekly". */

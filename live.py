@@ -233,7 +233,7 @@ def cached_limits(home):
             found[file.stem] = (d.get("displayName") or d["driver"]).split("@")[0], windows
             for w in seen["windows"]:
                 try:
-                    windows.append({"name": w["label"], "left": 100 - w["usedPercent"], "resets": ms(w.get("resetsAt")), "at": at})
+                    windows.append({"name": w["label"], "left": 100 - w["usedPercent"], "resets": ms(w.get("resetsAt")), "at": at, "span": (w.get("windowDurationMins") or 0) * 60000 or None})
                 except (ValueError, KeyError, TypeError, AttributeError, OverflowError, OSError):
                     continue
         except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError):   # a provider without limits
@@ -244,7 +244,7 @@ def cached_limits(home):
 
 def provider(instance, model):
     s = f"{instance} {model}".lower()
-    for word, name in (("claude-", "claude"), ("gpt", "codex"), ("codex", "codex"), ("gemini", "gemini"), (":cloud", "other")):
+    for word, name in (("claude-", "claude"), ("gpt", "codex"), ("codex", "codex"), ("gemini", "gemini"), ("grok", "grok"), (":cloud", "other")):
         if word in s:
             return name
     return "claude" if "claude" in s else "local" if re.search("|".join(LOCAL), s, re.I) else "other"
@@ -740,7 +740,7 @@ class LiveFeed(Feed):
 
     def latest_limits(self):
         """Every limit once, in the order to show them in."""
-        return sorted(cached_limits(self.home), key=lambda x: next((n for n, start in enumerate(("Claude", "Codex", "Gemini")) if x["name"].startswith(start)), 9))
+        return sorted(cached_limits(self.home), key=lambda x: next((n for n, start in enumerate(("Claude", "Codex", "Gemini", "Grok")) if x["name"].startswith(start)), 9))
 
     def refresh_slow(self):
         self.slow = time.time()

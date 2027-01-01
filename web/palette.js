@@ -22,6 +22,7 @@ export const PROVIDER_COLOR = {
   claude:  "orange",
   codex:   "white",
   gemini:  "blue",
+  grok:    "magenta",
   local:   "green",
   other:   "gray",
 };
@@ -30,13 +31,14 @@ export const PROVIDER_NAME = {
   claude: "Claude",
   codex:  "Codex",
   gemini: "Gemini",
+  grok:   "Grok",
   local:  "Local",
   other:  "Other",
 };
 
 // CP437 glyph indices used on the text-mode map
 export const G = {
-  SPACE: 32, APPRENTICE: 1, DWARF: 2, DIAMOND: 4, CLUB: 5, SPADE: 6, BULLET: 7,
+  SPACE: 32, APPRENTICE: 1, DWARF: 2, DIAMOND: 4, CLUB: 5, SPADE: 6, BULLET: 7, RING: 9,
   NOTE: 13, GEAR: 15, TORCH: 19, PARA: 20, SECT: 21, TREE_PINE: 24, BELL_TRI: 30,
   EXCL: 33, QUOTE: 34, HASH: 35, STAR: 42, PLUS: 43, COMMA: 44, DASH: 45, DOT: 46,
   SLASH: 47, COLON: 58, SEMI: 59, GT: 62, QUEST: 63, T_UP: 84, X_UP: 88, BSLASH: 92,

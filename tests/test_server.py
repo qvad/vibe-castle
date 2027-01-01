@@ -55,8 +55,8 @@ class Labels(unittest.TestCase):
     def test_tools_and_providers(self):
         self.assertEqual([tool_kind(x) for x in ("Read", "WebSearch", "mcp__a__recall")], ["read", "search", "tool"])
         self.assertEqual([provider(*x) for x in (("claudeAgent", "claude-opus-5-6"), ("antigravity", "gemini-4-neon-high"), ("antigravity", "claude-opus-5-5-high"), ("codex", "gpt-5.6"),
-                                                   ("opencode", "ollama/qwen3-coder"), ("opencode", "llama.cpp/qwen3-coder"), ("ollama", "glm-5.3:cloud"), ("opencode", "opencode/flint-free"), ("claudeAgent", "local-ai"))],
-                         ["claude", "gemini", "claude", "codex", "local", "local", "other", "other", "claude"])
+                                                   ("opencode", "ollama/qwen3-coder"), ("opencode", "llama.cpp/qwen3-coder"), ("ollama", "glm-5.3:cloud"), ("opencode", "opencode/flint-free"), ("claudeAgent", "local-ai"), ("grok", "default"), ("cursor", "grok-4.5"))],
+                         ["claude", "gemini", "claude", "codex", "local", "local", "other", "other", "claude", "grok", "grok"])
 
 
 class Anew(Exception):
@@ -1448,13 +1448,13 @@ class Live(unittest.TestCase):
     def test_the_limits_are_read_from_t3s_files(self):
         files, t = self.home.parent / "caches", now()
         files.mkdir()
-        seen = {"checkedAt": iso(t), "windows": [{"id": "5h", "label": "5 hours", "usedPercent": 30, "resetsAt": iso(t + 60000)}, {"id": "w", "label": "Weekly", "usedPercent": 95}]}
+        seen = {"checkedAt": iso(t), "windows": [{"id": "5h", "label": "5 hours", "usedPercent": 30, "resetsAt": iso(t + 60000), "windowDurationMins": 300}, {"id": "w", "label": "Weekly", "usedPercent": 95}]}
         for name, body in (("claudeAgent", {"driver": "claudeAgent", "displayName": "Claude", "usageLimits": seen}), ("codex", {"driver": "codex", "usageLimits": {"checkedAt": iso(t), "windows": []}}),
                            ("old", {"driver": "old", "usageLimits": {**seen, "checkedAt": iso(t - 86400000)}}), ("none", {"driver": "none"}), ("list", [])):
             (files / f"{name}.json").write_text(json.dumps(body))
         (files / "half.json").write_text('{"driver": "x", "usage')
         feed = self.late()
-        self.assertEqual([(x["name"], x["left"], x["resets"]) for x in feed.state()["limits"]], [("Claude · 5 hours", 70, t + 60000), ("Claude · Weekly", 5, None)])
+        self.assertEqual([(x["name"], x["left"], x["resets"], x["span"]) for x in feed.state()["limits"]], [("Claude · 5 hours", 70, t + 60000, 18000000), ("Claude · Weekly", 5, None, None)])
         (files / "claude-work.json").write_text(json.dumps({"driver": "claudeAgent", "displayName": "Claude", "usageLimits": {**seen, "windows": seen["windows"][1:]}}))   # a second account, for which T3 has the same name
         feed.refresh_slow()
         self.assertEqual([x["name"] for x in feed.state()["limits"]], ["Claude (claude-work) · Weekly", "Claude (claudeAgent) · 5 hours", "Claude (claudeAgent) · Weekly"])

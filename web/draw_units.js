@@ -1,9 +1,8 @@
 // The dwarves in the graphics look, living workshop animations, social life, reforge choreography, guard/bars, and bubbles.
-import { PAL } from "./palette.js";
+import { PAL, PROVIDER_COLOR } from "./palette.js";
 import { drawBubbles, makeBubbleItem } from "./bubbles.js";
 import { swarmColor } from "./hall_fx.js";
 
-const PROVIDERS = ["claude", "codex", "gemini", "local"];
 const CRATE_COLORS = ["#d27d2c", "#597dce", "#6daa2c", "#dad45e", "#d2aa99"];
 const ease = t => t * t * (3 - 2 * t);
 const clamp01 = v => Math.max(0, Math.min(1, v));
@@ -264,7 +263,7 @@ export function drawDwarf(ctx, drawer, r, u, nowMs, allUnits = null, parentIds =
   const tick = reducedMotion ? 0 : Math.floor(nowMs / 120);
   const pos = reforgeDrawPos(r, u, nowMs);
   const px = Math.round(pos.x * t - camX), py = Math.round(pos.y * t - camY);
-  const prov = PROVIDERS.includes(u.provider) ? u.provider : "other", bed = pos.watching ? undefined : bedOf(world, u);
+  const prov = PROVIDER_COLOR[u.provider] ? u.provider : "other", bed = pos.watching ? undefined : bedOf(world, u);
   const refused = Boolean(u.blockEffect && u.blockEffect.until > sim.simTime);
 
   if (u.status === "waiting" && !u.path.length && sim.isPermissionWait(u)) {

@@ -30,11 +30,11 @@ const agent = (id, provider, k, more) => ({
 const rests = (id, provider, status, hours) => agent(id, provider, "", { status, since: NOW - hours * HOUR, job: null });
 const STATE = {
   now: NOW, projects: [{ id: "p", name: "Your project", today: 24, lines: 320 }], caravans: [{ name: "", next: NOW + 24000 }],
-  limits: [{ name: "Claude", left: 80 }, { name: "Codex", left: 50 }],
+  limits: [{ name: "Claude", left: 60, span: 10 * HOUR, resets: NOW + 8 * HOUR }, { name: "Codex", left: 50 }],
   units: [
     agent("a", "claude", "edit"), agent("b", "codex", "read"), agent("c", "gemini", "think"), agent("d", "local", "tool"), agent("e", "claude", "command"), agent("f", "codex", "command"),
     agent("g", "claude", "sleep"), agent("h", "codex", "recruit"), agent("i", "gemini", "store"), agent("j", "claude", "", { status: "waiting", ask: { kind: "command" }, job: null }),
-    ...["claude", "codex", "gemini", "local"].map((who, n) => rests(`k${n}`, who, "done", 1)),
+    ...["claude", "codex", "gemini", "grok", "local"].map((who, n) => rests(`k${n}`, who, "done", 1)),
     ...["claude", "local", "codex"].map((who, n) => rests(`l${n}`, who, "done", 9)), rests("m", "claude", "failed", 1),
   ],
 };
@@ -46,6 +46,7 @@ let castle = null;
 export function pictureOf(kind, { gfx, dpr, tileDrawer }) {
   if (!castle) {
     const world = new World(), sim = new Simulation(world);
+    world.clock = () => NOW;
     Object.assign(sim, { machine: MACHINE, connected: true });
     sim.applyState(STATE, true);
     for (const [n, state] of [[4, "ok"], [5, "fail"]]) world.terminals.all[n].state = state;

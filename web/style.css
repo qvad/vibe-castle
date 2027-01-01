@@ -309,12 +309,11 @@ body.calm.calm-idle, body.calm.calm-idle * { cursor: none !important; }
 .h-gap { height: var(--lh); }
 .h-foot { margin-top: 8px; white-space: normal; overflow-wrap: anywhere; }
 .h-sec-ai { margin-top: 12px; }
-.h-lim-row { display: grid; grid-template-columns: minmax(18ch, 26ch) 20ch 9ch auto; gap: 0 1.5ch; align-items: baseline; padding: 2px 0; }
+.h-lim-row { display: grid; grid-template-columns: minmax(18ch, 26ch) 20ch 9ch minmax(0, 1fr); gap: 0 1.5ch; align-items: baseline; padding: 2px 0; }
 .h-tok-row { display: grid; grid-template-columns: minmax(18ch, 26ch) 20ch 9ch minmax(0, 1fr); gap: 0 1.5ch; align-items: baseline; padding: 2px 0; }
 .h-lim-name { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .h-lim-pct { text-align: right; white-space: nowrap; }
-.h-lim-reset { white-space: nowrap; }
-.h-tok-meta { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.h-lim-reset, .h-tok-meta { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .item-btn.tok-line { display: flex; justify-content: space-between; align-items: baseline; gap: 0.6ch; margin-top: 2px; border-top: 1px solid var(--dgray); padding-top: 2px; }
 
 .row { display: flex; align-items: center; justify-content: space-between; gap: 0.8ch; white-space: nowrap; overflow: hidden; }
@@ -371,7 +370,7 @@ body.calm.calm-idle, body.calm.calm-idle * { cursor: none !important; }
   #replay-bar { flex-wrap: wrap; row-gap: 4px; }
   .seek-track { flex-basis: 40%; }
   .h-row { gap: 0 1ch; }
-  .h-lim-row { grid-template-columns: minmax(14ch, 20ch) 20ch 9ch auto; gap: 0 1ch; }
+  .h-lim-row { grid-template-columns: minmax(14ch, 20ch) 20ch 9ch minmax(0, 1fr); gap: 0 1ch; }
   .h-tok-row { grid-template-columns: minmax(14ch, 20ch) 20ch 9ch minmax(0, 1fr); gap: 0 1ch; }
 }
 
@@ -381,5 +380,5 @@ body.calm.calm-idle, body.calm.calm-idle * { cursor: none !important; }
   .h-note { padding-left: 2ch; }
   .h-lim-row, .h-tok-row { display: flex; flex-wrap: wrap; gap: 0 1ch; }
   .h-lim-name { flex: 1 0 100%; }
-  .h-tok-meta { flex: 1 0 100%; padding-left: 2ch; }
+  .h-lim-reset, .h-tok-meta { flex: 1 0 100%; padding-left: 2ch; }
 }

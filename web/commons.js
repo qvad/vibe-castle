@@ -1,6 +1,6 @@
 // The rooms that all projects share: the Great Hall with its feast tables and the barrels of the limits, the dormitory, the infirmary, the builders' room.
 import { G } from "./palette.js";
-import { leftOf, providerOf } from "./names.js";
+import { aheadOf, leftOf, providerOf } from "./names.js";
 import { furnish, lay } from "./plans.js";
 
 /** The Great Hall, its interior from x 22 to 61. The right half is the mirror image of the left half. */
@@ -121,8 +121,12 @@ function buildInfirmary(world) {
   world.signs.push({ heads: "infirmary", ink: "green", glyph: "+", picture: "sign_cross", cx: 76, x: 74, y: 13, w: 4 });
 }
 
-/** The barrels that show what is left of the limits. A place without a limit holds the larder of the Great Hall. */
+/** What the barrels show. They are drawn anew when it changes, also by time alone: the pace goes on. */
+export const limitsKey = world => JSON.stringify(world.limits.map(l => [l.name, leftOf(l).pct, l.burn || 0, Math.round(aheadOf(l, world.clock()) / 10)]));
+
+/** The barrels that show what is left of the limits, and red ones for what was used ahead of pace. A place without a limit holds the larder of the Great Hall. */
 export function drawLimits(world) {
+  world.limitsDrawn = limitsKey(world);
   world.kegs = [];
   world.rackSigns = [];
   world.places = world.places.filter(p => p.id !== "racks");
@@ -130,13 +134,13 @@ export function drawLimits(world) {
   RACKS.forEach((x, slot) => {
     const lim = racks[slot];
     if (!lim) { furnish(world, "larder", x, 14, { list: world.kegs }); return; }
-    const { pct, color } = leftOf(lim), full = Math.round(pct / 10);
+    const { pct, color } = leftOf(lim), full = Math.round(pct / 10), early = full + Math.round(aheadOf(lim, world.clock()) / 10);
     furnish(world, "keg_rack", x, 14, { list: world.kegs });
     for (let i = 0; i < 10; i++) {
       // the lower row fills first
       const kx = x + (i % 5), ky = 15 - ((i / 5) | 0);
-      world.kegs.push({ spr: i < full ? `keg_${color}` : "keg_empty", x: kx, y: 13.75 + ky - 14, row: 15, hall: null });
-      world.setTile(kx, ky, i < full ? G.BARREL : G.MIDDOT, i < full ? color : "dgray", { walk: false });
+      world.kegs.push({ spr: i < full ? `keg_${color}` : i < early ? "keg_early" : "keg_empty", x: kx, y: 13.75 + ky - 14, row: 15, hall: null });
+      world.setTile(kx, ky, i < full ? G.BARREL : i < early ? G.RING : G.MIDDOT, i < full ? color : i < early ? "red" : "dgray", { walk: false });
     }
     world.places.push({ id: "racks", x, y: 14, w: 5, h: 2 });
     world.rackSigns.push({ limit: lim, who: providerOf(lim), cx: x + 2.5, x: x - 1, y: 16, w: 7 });

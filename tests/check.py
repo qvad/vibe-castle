@@ -663,7 +663,7 @@ def looks(g):
       }
       return [PROVIDER_COLOR, missing];
     }""")
-    check(colours == {"codex": "white", "gemini": "blue", "claude": "orange", "local": "green", "other": "gray"} and not missing,
+    check(colours == {"codex": "white", "gemini": "blue", "grok": "magenta", "claude": "orange", "local": "green", "other": "gray"} and not missing,
           "every dwarf and apprentice frame wears its provider colour", missing or colours)
     check((ms := frame_ms(page, 8)) < 8, "frame work under 8 ms in graphics", ms)
     page.screenshot(path=OUT / "graphics.png")
@@ -1298,6 +1298,15 @@ def health(g):
     page.locator("#side-list button", has_text="5 more").click(); check(until(lambda: dbg(page)["screen"] == "health", 2), "e 5 more opens the screen with all of them", dbg(page)["screen"]); page.keyboard.press("Escape")
     racks = page.evaluate("""async limits => { const { World } = await import('/world.js'); const w = new World(); w.syncProjects([{ id: 'p', name: 'p', today: 1 }], limits, false); return w.racks.map(l => [l.name, l.left]) }""", g.feed.limits)
     check(racks == [["Claude · Opus Weekly", 25], ["Mistral · 5-hour", 46], ["A provider with a long name · 5-hour", 32], ["Local", 18]], "the Great Hall has one rack for each provider, for the four with the least left", racks)
+    pace = page.evaluate("""async () => {
+      const { World } = await import('/world.js'), { aheadOf } = await import('/names.js'), H = 3600000, w = new World(), at = { now: 1e10 };
+      w.clock = () => at.now;
+      const lim = (name, left, more) => ({ name, left, span: 10 * H, resets: 1e10 + 6 * H, ...more }), list = [lim('Early', 30), lim('Even', 60), lim('Near', 57), lim('Timeless', 30, { span: null })];
+      const show = () => { w.syncProjects([{ id: 'p', name: 'p', today: 1 }], list, false); const all = w.kegs.filter(k => k.spr.startsWith('keg_') && k.spr !== 'keg_rack').map(k => k.spr.slice(4)); return [0, 1, 2, 3].map(n => all.slice(n * 10, n * 10 + 10).filter(s => s === 'early').length) };
+      const first = show(); at.now += 2 * H; const later = show(); at.now += 5 * H;
+      return [first, later, show(), list.map(l => aheadOf(l, 1e10)), aheadOf(lim('Over', 0, { resets: 1e10 + 99 * H }), 1e10)];
+    }""")
+    check(pace == [[3, 0, 0, 0], [1, 0, 0, 0], [0, 0, 0, 0], [30, 0, 0, 0], 100], "the barrels used ahead of pace are red, fewer as time goes by, and none without a known time", pace)
     page.keyboard.press("Space"); g.computer(reading(cards(1), 77)); check(until(lambda: line(page).startswith("cpu 77%"), 3) and dbg(page)["paused"], "the numbers go on in a pause", line(page)); page.keyboard.press("Space")
     press(page, page.locator(".status-health")); check(dbg(page)["screen"] == "health", "a slow press on the numbers opens the screen", dbg(page)["screen"]); page.keyboard.press("Escape")
     g.computer(reading(cards(8))); below = lambda: flat(phone.locator("#menu-pane").inner_text())

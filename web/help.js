@@ -8,6 +8,7 @@ const PROVIDER_LABEL = {
   claude: "Claude",
   codex: "OpenAI (Codex)",
   gemini: "Gemini",
+  grok: "Grok",
   local: "Local AI",
   other: "Other",
 };

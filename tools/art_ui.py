@@ -262,6 +262,7 @@ def ui(add):
         "claude": ("#f29446", "#ffcf78", "#854c30"),
         "codex":  ("#ebe6dc", "#ffffff", "#8595a1"),
         "gemini": ("#60a2e8", "#b4ddff", "#30346d"),
+        "grok":   ("#e488e0", "#ffcaf4", "#6a3a7a"),
         "local":  ("#74d47c", "#c2f49a", "#346524"),
         "other":  ("#9aa2ac", "#c9ced2", "#4e4a4e"),
     }

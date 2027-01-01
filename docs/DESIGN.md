@@ -9,7 +9,7 @@ The game starts in **graphics**. Press `g` to switch between pictures and **text
 | Real thing | In the castle |
 |---|---|
 | Project | A hall with its name on the top wall and its own mine below. |
-| Agent thread | A dwarf `☻`. Agents arriving during play enter through the gate. A subagent `☺` is smaller in graphics. The dwarf and its work bubble share the provider colour. OpenAI (Codex) is white, Gemini blue, Claude orange, local AI green and others grey. |
+| Agent thread | A dwarf `☻`. Agents arriving during play enter through the gate. A subagent `☺` is smaller in graphics. The dwarf and its work bubble share the provider colour. OpenAI (Codex) is white, Gemini blue, Claude orange, Grok magenta, local AI green and others grey. |
 | `command` | A console lights up in the mine. Chips fly as the dwarf works. A success turns the screen green for up to 2.2 s. A failure turns it red for up to 3.5 s and brings down rocks. A free console can be taken again at once. |
 | `edit` | The dwarf works at the forge. Sparks fly. |
 | `read`, `search` | The library shelves for files, the globe for the web. |
@@ -24,7 +24,7 @@ The game starts in **graphics**. Press `g` to switch between pictures and **text
 | `block` | In graphics a guard raises a shield. A red X strikes out the instrument for 6 s in live play. The log gives the reason. |
 | `done`, `queued` | Rest by a fire or a table in the Great Hall. After more than 2 h in that state, sleep in the dormitory. |
 | `failed`, `stopped` | A failed dwarf lies in the hospital. A white X on a red square marks the bed in graphics, a red `X` in text. A stopped dwarf waits by the hall door or rests in the Great Hall if another project takes its place. It looks dim in graphics. |
-| AI limits | Up to four barrel racks in the Great Hall. Each provider contributes the limit with the least left. The four lowest get racks. Ten barrels stand for 100%, rounded to the nearest barrel. From 16 px per tile the name and percentage go below. Below 25% the barrels are yellow, below 10% red. |
+| AI limits | Up to four barrel racks in the Great Hall. Each provider contributes the limit with the least left. The four lowest get racks. Ten barrels stand for 100%, rounded to the nearest barrel. From 16 px per tile the name and percentage go below. Below 25% the barrels are yellow, below 10% red. Open red barrels were used ahead of pace: at an even pace they would still be full. Less than 5% does not count, and a limit needs a known length and reset time. |
 | Computer | The mill shows processor load, the cistern RAM and the smelters the graphics cards. Click a building for Health. |
 | Scheduled task | The next task is a caravan on the western road. It moves towards the depot during the last two minutes before it is due. |
 
@@ -128,7 +128,7 @@ The page makes the sound effects in `web/sound.js`. Work out of view sounds fart
 
 The panels use `web/fort.ttf` on a dark background. The ordinary page uses 16 px type, or 32 px from a window width of 1800 px. The text map uses CP437 tiles from `web/tiles.js` and the 16 colours of `web/palette.js`.
 
-Graphics use a 16 px grid. `tools/make_sprites.py` packs 477 named sprites into `web/gfx/sprites.png`. `web/sprites.js` gives their positions, frame counts and sizes. Joined walls surround the rooms. Ore and gems lie in the rough rock around the mines. Lamps, fires and consoles light the rooms. Dwarves face the way they walk. The console has four states, dark, running, green and red.
+Graphics use a 16 px grid. `tools/make_sprites.py` packs 482 named sprites into `web/gfx/sprites.png`. `web/sprites.js` gives their positions, frame counts and sizes. Joined walls surround the rooms. Ore and gems lie in the rough rock around the mines. Lamps, fires and consoles light the rooms. Dwarves face the way they walk. The console has four states, dark, running, green and red.
 
 **Hidden guest.** The castle includes DawnLike's Platino. The game gives no hint of its hiding place.
 

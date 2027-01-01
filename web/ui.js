@@ -1,16 +1,11 @@
 import { JOB_VERB, PROVIDER_COLOR, PROVIDER_NAME } from "./palette.js";
 import { Bars, buildHealthBtn } from "./bars.js";
 import { healthView } from "./health.js";
-import { fmtElapsed, fmtTimeShort, fmtTokens, leftOf, lowest } from "./names.js";
-import { contextTag, dwarfIcon, el, instIcon, keyBtn, spriteIcon } from "./screens.js";
+import { aheadOf, fmtElapsed, fmtTimeShort, fmtTokens, leftOf, lowest } from "./names.js";
+import { contextTag, dwarfIcon, el, instIcon, keyBtn, limitBar, spriteIcon } from "./screens.js";
 import { buildKeyGroups, describeJob, hallColor } from "./explain.js";
 import { renderUnitPanel } from "./unit_panel.js";
 import { tv } from "./tv.js";
-
-const MINI_BAR = pct => {
-  const n = Math.max(0, Math.min(5, Math.round(pct / 20)));
-  return "█".repeat(n) + "░".repeat(5 - n);
-};
 
 export class UI {
   constructor(sim, renderer, screens, actions, sound, numbers) {
@@ -350,12 +345,13 @@ export class UI {
       box.append(el("div", "sec-title", "LIMITS LEFT"));
       if (!all.length) box.append(el("div", "c-gray", "None reported"));
       for (const lim of some) {
-        const { pct, color } = leftOf(lim);
+        const { pct, color } = leftOf(lim), ahead = aheadOf(lim, this.sim.simTime);
         const r = el("div", "row lim-mini");
         const label = lim.name.replace(" · Weekly", " week").replace(" · 5-hour", " 5 h");
         const right = el("span", "row-left lim-right");
-        right.append(el("span", `c-${color} lim-bar`, MINI_BAR(pct)), el("span", `c-${color} lim-pct`, `${pct}%`));
+        right.append(limitBar(pct, color, ahead, 5, "lim-bar"), el("span", `c-${color} lim-pct`, `${pct}%`));
         r.append(el("span", "trunc c-white", label), right);
+        if (ahead) r.title = `${ahead}% ahead of pace`;
         box.append(r);
       }
       if (some.length < all.length) box.append(keyBtn(tv ? "" : "e ", `${all.length - some.length} more`, () => this.actions.openScreen("health")));

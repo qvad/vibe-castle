@@ -2,7 +2,7 @@ import { G } from "./palette.js";
 import { hashStr, hashTile, lowest, mulberry32, providerOf } from "./names.js";
 import { sizes } from "./fengshui.js";
 import { buildSurface } from "./surface.js";
-import { GREAT, buildCommons, drawLimits } from "./commons.js";
+import { GREAT, buildCommons, drawLimits, limitsKey } from "./commons.js";
 import { buildWorks } from "./works.js";
 import { HALLS_Y, HALL_STEP, IN_ROW, addStockpileBlock, buildHall } from "./halls.js";
 import { LEVEL_ROWS, digsOf, growMine, levelsOf } from "./mine.js";
@@ -162,10 +162,8 @@ export class World {
       }
     }
     if (hallMetrics && this._applyHallMetrics(hallMetrics)) changed = true;
-    const prevLim = JSON.stringify(this.limits.map(l => [l.name, Math.round(l.left || 0), l.burn || 0]));
     this.limits = (limits || []).map(l => ({ ...l }));
-    const nextLim = JSON.stringify(this.limits.map(l => [l.name, Math.round(l.left || 0), l.burn || 0]));
-    if (!this.assignHalls(needed, changed) && prevLim !== nextLim) drawLimits(this);
+    if (!this.assignHalls(needed, changed) && limitsKey(this) !== this.limitsDrawn) drawLimits(this);
   }
 
   /** Apply live thread seed, context size and PR diff size to hall plans; keeps last layout while a hall goes idle. */
