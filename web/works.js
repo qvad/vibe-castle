@@ -1,5 +1,6 @@
 // The works beside the brook: a mill (CPU), a cistern (RAM) and a smelter hall (GPUs/VRAM).
 import { G } from "./palette.js";
+import { BEAT_MS, IS_TV, POSE_MS } from "./cadence.js";
 
 export const WORKS = { x: 45, y: 0, w: 38, h: 10 };
 export const MILL_WHEEL = { x: 46, y: 2, w: 3, h: 3 };
@@ -97,7 +98,7 @@ export function createWorksAnim() {
 
 export function stepWorksAnim(st, view, nowMs, reducedMotion) {
   if (nowMs - st.lastMs > 1000) st.ready = false;   // it was out of sight: show at once what is true now
-  const dt = st.lastMs ? Math.min(0.1, Math.max(0, (nowMs - st.lastMs) / 1000)) : 0;
+  const dt = st.lastMs ? Math.min(IS_TV ? 0.32 : 0.1, Math.max(0, (nowMs - st.lastMs) / 1000)) : 0;
   st.lastMs = nowMs;
   const tWheel = view && view.cpu && view.cpu.load != null ? view.cpu.load : 0;
   const tRam = view && view.ram && view.ram.part != null ? view.ram.part : 0;
@@ -108,7 +109,9 @@ export function stepWorksAnim(st, view, nowMs, reducedMotion) {
 
   st.wheelSpeed = glide(st.wheelSpeed, tWheel);
   if (!reducedMotion && st.wheelSpeed > 0.005) {
-    st.wheelAngle = (st.wheelAngle + dt * st.wheelSpeed * (Math.PI * 2 / 3)) % (Math.PI * 2);
+    // Keep the eight spokes moving forward even at full load on a quiet TV.
+    const turnSec = Math.min(dt, POSE_MS / 1000) * (BEAT_MS / POSE_MS);
+    st.wheelAngle = (st.wheelAngle + turnSec * st.wheelSpeed * (Math.PI * 2 / 3)) % (Math.PI * 2);
   }
   st.ram = glide(st.ram, tRam);
 

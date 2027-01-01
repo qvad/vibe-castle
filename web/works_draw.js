@@ -309,7 +309,7 @@ function drawMouthGfx(ctx, px, py, w, h, card, glow, u, breath) {
   }
 }
 
-export function drawWorksTiles(ctx, drawer, r, nowMs) {
+export function drawWorksTiles(ctx, drawer, r, nowMs, slowMs = nowMs) {
   const { world, sim, tile: t, camX, camY, reducedMotion } = r;
   if (!world.works || !visible(r)) return;
   const view = healthView(sim.health);
@@ -403,7 +403,7 @@ export function drawWorksTiles(ctx, drawer, r, nowMs) {
     });
     places.forEach(({ x, w, mouth, high }, i) => {
       const animC = animState.cards[i] || { glow: 0, magma: 0 }, bx = hallX + x;
-      const breath = reducedMotion ? 0 : Math.sin(nowMs / 480 + layout.slots[i].x) * 0.04;
+      const breath = reducedMotion ? 0 : Math.sin(slowMs / 480 + layout.slots[i].x) * 0.04;
       drawMouthGfx(ctx, bx, hallY, mouth, high, gpus[i], animC.glow, u, breath);
       if (w >= 2) drawMagmaGfx(ctx, bx + mouth, hallY, t, 4 * t, animC.magma, u);
       else drawMagmaGfx(ctx, bx, hallY + high, t, 2 * t, animC.magma, u);

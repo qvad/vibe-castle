@@ -1647,6 +1647,84 @@ def tv(g):
     check(dbg(fresh)["sound"] == "off", "TV sound defaults to off")
     fresh.keyboard.press("m")
     check(dbg(fresh)["sound"] == "all", "TV sound can be turned on")
+    # Drive a quiet tour with the browser clock. The simulation must keep up even
+    # when the interval between frames exceeds the limit on one simulation step.
+    fresh.clock.install(time=1700000000)
+    fresh.clock.pause_at(1700000003)
+    fresh.reload()
+    until(lambda: fresh.evaluate("Boolean(window.fort && fort.debug().units.length)"), 10)
+    fresh.evaluate("""async () => {
+      const { Simulation } = await import('/sim.js'), { Renderer } = await import('/render.js');
+      const { Calm } = await import('/calm.js'), { TileDrawer } = await import('/draw_tiles.js');
+      const { FeedClient } = await import('/feed.js');
+      FeedClient.prototype.poll = function () { window.client = this };
+      window.elapsed = window.draws = 0;
+      window.walking = window.panning = false;
+      Simulation.prototype.update = function (dt) { if (!this.paused) elapsed += dt };
+      const startWalk = () => { elapsed = 0; walking = true };
+      Simulation.prototype.applyEvents = events => { if (events.length) startWalk() };
+      Simulation.prototype.applyState = Simulation.prototype.applyCommands = startWalk;
+      Calm.prototype.update = function () { this.glide = null; if (panning) this.renderer.camX++ };
+      TileDrawer.prototype.hurry = () => walking;
+      Renderer.prototype.render = function () { draws++; window.camera = this };
+    }""")
+    fresh.clock.run_for(600)
+    fresh.evaluate("elapsed = draws = 0")
+    fresh.clock.run_for(2400)
+    frames, elapsed = fresh.evaluate("[draws, elapsed]")
+    check(frames == 10 and abs(elapsed - 2.4) < .03, "a quiet TV draws ten times in 2.4 seconds without losing time", (frames, elapsed))
+    fresh.keyboard.press("ArrowDown")
+    fresh.clock.run_for(20)
+    check(fresh.evaluate("draws") == frames + 1, "a remote key wakes a quiet TV on the next frame")
+    for source, update in (("event", "client._events({run: client.run, events: [{p: 'move'}]})"),
+                           ("command", "client._events({run: client.run, cmds: {}})"),
+                           ("state", "client._state({run: client.run})")):
+        fresh.evaluate("walking = false")
+        fresh.clock.run_for(240)
+        fresh.evaluate("draws = 0; " + update)
+        fresh.clock.run_for(20)
+        frames, elapsed = fresh.evaluate("[draws, elapsed]")
+        check(frames == 1 and 0 <= elapsed <= .02, f"a new walk starts at the {source} update and wakes the TV", (frames, elapsed))
+    fresh.evaluate("walking = false")
+    fresh.keyboard.press("Space")
+    fresh.clock.run_for(120)
+    fresh.evaluate("elapsed = 0")
+    fresh.keyboard.press("Space")
+    fresh.clock.run_for(20)
+    check(fresh.evaluate("elapsed <= .02"), "resuming does not charge paused time to the next step")
+    fresh.evaluate("draws = 0; camera.camX++; dispatchEvent(new PointerEvent('pointermove', {buttons: 1}))")
+    fresh.clock.run_for(85)
+    check(fresh.evaluate("draws") == 1, "a short drag redraws at motion speed even when the button stays down")
+    fresh.evaluate("walking = false; panning = true; draws = 0; dispatchEvent(new PointerEvent('pointerup'))")
+    fresh.clock.run_for(20)
+    check(fresh.evaluate("draws") == 1, "releasing the pointer redraws the TV on the next frame")
+    fresh.clock.run_for(1000)
+    frames = fresh.evaluate("draws")
+    check(12 <= frames <= 17, "camera motion alone keeps the TV drawing at motion speed", frames)
+    poses = fresh.evaluate("""async () => {
+      const { drawMachineVariety } = await import('/room_variety.js');
+      return [0, 240, 480].map(ms => {
+        const c = document.createElement('canvas'), ctx = c.getContext('2d');
+        const machine = { kind: 'tesla', metal: '#bbb', hi: '#fff', frame: '#333', glow: '#f80' };
+        drawMachineVariety(ctx, 0, 0, 1, machine, true, ms, false);
+        return c.toDataURL();
+      });
+    }""")
+    check(poses[0] != poses[1] and poses[0] == poses[2], "a two-pose machine alternates on quiet TV frames")
+    wheel, train = fresh.evaluate("""async () => {
+      const { createWorksAnim, stepWorksAnim } = await import('/works.js');
+      const { rollTrain } = await import('/hall_fx.js');
+      const st = createWorksAnim();
+      for (const ms of [240, 480]) {
+        stepWorksAnim(st, {cpu: {load: 1}}, ms, false);
+        rollTrain("tv-test", 10, 0, 50, 2, ms);
+      }
+      const x = rollTrain("tv-test", 10, 0, 50, 2, 720).x;
+      const dx = rollTrain("tv-test", 10, 0, 50, 2, 960).x - x;
+      return [st.wheelAngle * 180 / Math.PI, dx];
+    }""")
+    check(0 < wheel < 22.5, "the wheel turns less than half a spoke per quiet frame at full load", wheel)
+    check(abs(train - .48) < .001, "a train covers a full quiet interval while its hall lights up", train)
     fresh.context.close()
     p = g.page(1920, 1080, device_scale_factor=2, query="?tv&quiet")
     state = dbg(p)

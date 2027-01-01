@@ -2,7 +2,8 @@ import { tv, quiet, installTV } from "./tv.js";
 import { World } from "./world.js";
 import { Simulation } from "./sim.js";
 import { Renderer } from "./render.js";
-import { BEAT_MS, sightOf } from "./draw_tiles.js";
+import { sightOf } from "./draw_tiles.js";
+import { TV_MOTION_MS, TV_QUIET_MS } from "./cadence.js";
 import { FeedClient } from "./feed.js";
 import { Screens } from "./screens.js";
 import { Sound } from "./sound.js";
@@ -70,9 +71,17 @@ function pickUnitAt(clientX, clientY) {
 
 const card = new InfoCard(mapPane, canvas, world, sim, renderer, numbers, pickUnitAt);
 
+/** Finish the old paths before a feed update can start new ones. */
+function applyFeed(update) {
+  if (!tv || document.hidden || sim.held) return update();
+  advance(performance.now());
+  update();
+  if (cameraMoved() || lively()) wakeTV();
+}
+
 const feed = new FeedClient({
   onState(data, initial) {
-    sim.applyState(data, initial);
+    applyFeed(() => sim.applyState(data, initial));
     sound.setMusic(data.music);
     numbers.sync(sim);
     if (!hasInitialFit && world.projectOrder.length > 0) {
@@ -82,15 +91,20 @@ const feed = new FeedClient({
     }
     if (!calm.on) ui.render(true);
   },
-  onEvents(events, sizes, meta) {
-    sim.applyEvents(events, sizes, meta);
+  onEvents({ events, ctx, meta, cmds }) {
+    applyFeed(() => {
+      if (events?.length) sim.applyEvents(events, ctx, meta);
+      else {
+        if (ctx) sim.applyContext(ctx);
+        if (meta) sim.applyMeta(meta);
+      }
+      if (cmds) sim.applyCommands(cmds);
+    });
+    if (!events?.length) return;
     if (events.some(e => e.p === "arrive" && e.unit && !sim.liveProjects.some(p => p.id === e.unit.project))) feed.refresh();
     numbers.sync(sim);
     if (!calm.on) ui.render(false);
   },
-  onCommands(map) { sim.applyCommands(map); },
-  onContext(sizes) { sim.applyContext(sizes); },
-  onMeta(map) { sim.applyMeta(map); },
   onMachine(reading) { sim.machine = reading; },
   onConnection(ok, unread) {
     sim.connected = ok; sim.unread = unread;
@@ -145,11 +159,13 @@ const actions = {
     screens.consoleUnitId = null;
     screens.wallId = null;
     calm.enter();
+    if (tv) wakeTV();
     syncConsolePolling();
   },
   leaveCalm(keep = false) {
     if (!calm.on) return;
     calm.leave(keep);
+    if (tv) wakeTV();
     syncConsolePolling();
     ui.render(true);
   },
@@ -298,6 +314,7 @@ const actions = {
   setReplaySpeed(spd) { sim.setReplaySpeed(spd); ui.render(true); },
   seekReplay(frac) { sim.seekReplayFraction(frac); ui.render(true); },
   togglePause() {
+    if (tv) advance(performance.now());
     sim.setPaused(!sim.paused);
     if (!sim.held) feed.refresh();
     ui.render(true);
@@ -330,7 +347,24 @@ const actions = {
 const screens = new Screens(sim, renderer, actions);
 const ui = new UI(sim, renderer, screens, actions, sound, numbers);
 screens.ui = ui;
-if (tv) installTV(actions, calm, renderer, screens, ui, sound);
+if (tv) {
+  // Listen before the remote handler consumes the key.
+  for (const name of ["keydown", "pointerdown", "pointerup", "wheel"]) {
+    window.addEventListener(name, wakeTV, { capture: true, passive: true });
+  }
+  // After the canvas pans, shorten a quiet wait even if the drag stops here.
+  window.addEventListener("pointermove", e => {
+    if (e.buttons && frameTimer !== null && cameraMoved()) {
+      clearTimeout(frameTimer);
+      nextFrame();
+    }
+  }, { passive: true });
+  document.addEventListener("visibilitychange", () => {
+    lastUpdateTs = performance.now();
+    if (!document.hidden) wakeTV();
+  });
+  installTV(actions, calm, renderer, screens, ui, sound);
+}
 installInput({ canvas, overview, world, sim, renderer, screens, ui, calm, card, actions, pickUnitAt });
 
 let copy = null;
@@ -342,14 +376,14 @@ function pastDay(day) {
   return copy.events;
 }
 
-window.addEventListener("resize", () => { renderer.resize(); if (!calm.on) ui.render(true); });
+window.addEventListener("resize", () => { renderer.resize(); if (tv) wakeTV(); if (!calm.on) ui.render(true); });
 
-const TV_MS = 48;   // between two pictures of a television while something in sight moves. While nothing does, it draws one for each beat of the fires
+let frameTimer = null;
 
 /** Something in sight runs or flies about, so the picture has to change as often as it can. */
 function lively() {
   const inSight = sightOf(renderer);
-  return Boolean(calm.glide) || (tv && renderer.tileDrawer.trains) || sim.particles.some(p => inSight(p.x, p.y)) || renderer.tileDrawer.hurry(renderer, inSight);
+  return Boolean(calm.glide) || (tv && renderer.tileDrawer.trains) || (!tv && sim.particles.some(p => inSight(p.x, p.y))) || renderer.tileDrawer.hurry(renderer, inSight);
 }
 
 const cameraMoved = () => { const { camX, camY, tile } = renderer; return camX !== lastCam.camX || camY !== lastCam.camY || tile !== lastCam.tile; };
@@ -357,43 +391,79 @@ const cameraMoved = () => { const { camX, camY, tile } = renderer; return camX !
 /** So many ms lie between two pictures. Where the camera or a dwarf moves, a desk gets all that its screen can show. */
 function stepMs() {
   const moves = cameraMoved() || lively();
-  return tv ? moves ? TV_MS : BEAT_MS - lastDrawTs % BEAT_MS : moves ? 15 : 30;
+  if (!tv) return moves ? 15 : 30;
+  if (moves) return TV_MOTION_MS;
+  const wait = TV_QUIET_MS - lastDrawTs % TV_QUIET_MS;
+  return wait < TV_MOTION_MS ? wait + TV_QUIET_MS : wait;
 }
 
-/** The next frame. A television is asked for one only when it is due, so it can rest in between. */
-function nextFrame(wait) {
-  if (wait > 20) setTimeout(requestAnimationFrame, wait - 4, loop);
-  else requestAnimationFrame(loop);
+function requestDraw() {
+  frameTimer = null;
+  requestAnimationFrame(loop);
+}
+
+/** Sleep until the next TV draw is due, including the time spent drawing this frame. */
+function nextFrame() {
+  const wait = tv ? lastDrawTs + stepMs() - performance.now() : 0;
+  if (wait > 16) frameTimer = setTimeout(requestDraw, wait);
+  else requestDraw();
+}
+
+function wakeTV() {
+  lastDrawTs = 0;
+  if (frameTimer === null) return;
+  clearTimeout(frameTimer);
+  requestDraw();
+}
+
+function advance(ts) {
+  // A feed event can arrive after vsync but before its frame callback.
+  ts = Math.max(ts, lastUpdateTs);
+  const dtSec = Math.min(tv ? 0.32 : 0.16, (ts - lastUpdateTs) / 1000);
+  lastUpdateTs = ts;
+  // A quiet TV interval spans two normal simulation steps.
+  if (dtSec > 0.16) {
+    sim.update(dtSec / 2);
+    sim.update(dtSec / 2);
+  } else sim.update(dtSec);
+  numbers.sync(sim);
+  calm.update(dtSec);
 }
 
 function loop(ts) {
-  const step = stepMs(), due = step - (ts - lastDrawTs);
-  if (document.hidden || due > 0) {
-    if (document.hidden) lastUpdateTs = ts;
-    return nextFrame(tv ? due : 0);
+  if (document.hidden) {
+    lastUpdateTs = ts;
+    return requestDraw();
   }
-  nextFrame(tv ? step : 0);
-  const dtSec = Math.min(0.16, Math.max(0, (ts - lastUpdateTs) / 1000));
-  lastUpdateTs = ts; lastDrawTs = ts;
+  const due = lastDrawTs + stepMs();
+  if (lastDrawTs && ts < due) {
+    // TV callbacks can carry the preceding vsync timestamp. Check the timer's
+    // clock before asking for another frame, and paint the beat we woke for.
+    if (!tv || performance.now() + 1 < due) return nextFrame();
+    ts = due;
+  }
+  lastDrawTs = ts;
+  // Keep the position before the tour or follow mode moves the camera.
   lastCam = { camX: renderer.camX, camY: renderer.camY, tile: renderer.tile };
-
-  const t0 = performance.now();
-  const prevVer = world.version;
-  sim.update(dtSec);
-  numbers.sync(sim);
-  calm.update(dtSec);
-  if (!screens.active) {
-    renderer.render(ts);
-    if (!calm.on) {
-      if (!lastOvTs || (world.version === prevVer && ts - lastOvTs >= 250)) {
-        lastOvTs = ts;
-        renderer.renderOverview(overview, ts);
+  try {
+    const t0 = performance.now();
+    const prevVer = world.version;
+    advance(ts);
+    if (!screens.active) {
+      renderer.render(ts);
+      if (!calm.on) {
+        if (!lastOvTs || (world.version === prevVer && ts - lastOvTs >= 250)) {
+          lastOvTs = ts;
+          renderer.renderOverview(overview, ts);
+        }
+        card.refresh(ts);
       }
-      card.refresh(ts);
     }
+    if (!calm.on) ui.render(false);
+    lastFrameMs = +(performance.now() - t0).toFixed(2);
+  } finally {
+    nextFrame();
   }
-  if (!calm.on) ui.render(false);
-  lastFrameMs = +(performance.now() - t0).toFixed(2);
 }
 
 window.fort = {

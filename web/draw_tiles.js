@@ -1,10 +1,11 @@
 // The graphics look: what stands still is painted once, then come the fires, the machines, the dwarves and the signs.
 import { G, PAL } from "./palette.js";
+import { IS_TV, BEAT_MS, TV_QUIET_MS } from "./cadence.js";
 import { SPRITES } from "./sprites.js";
 import { SURFACE_ROWS, drawSurfaceLive, drawSurfaceOver, drawSurfaceStatic } from "./draw_surface.js";
 import { drawDwarf, drawOverheads, unitsInSight } from "./draw_units.js";
 import { drawBuildersGfx, drawBuildersMask, drawMasonSprite } from "./builders.js";
-import { drawHallSignals, drawKegDrips, drawLinkedPortal, drawLivingMines, drawMineTrains, drawSwarmAndRituals, paintHallHeraldry } from "./hall_fx.js";
+import { drawHallSignals, drawKegDrips, drawLinkedPortal, drawLivingMines, drawMineTrains, drawSwarmAndRituals, paintHallHeraldry, trainActive } from "./hall_fx.js";
 import { REPLACED_HALL_SPRITES, drawDeskCurio, drawHallVariety, drawRoomVarietyLive, hallLiveSpecs, roomStyleFor } from "./room_variety.js";
 import { Bakery } from "./bake.js";
 import { Ledger } from "./ledger.js";
@@ -16,10 +17,8 @@ import { fade, lift } from "./stones.js";
 import { drawAprons, drawWall } from "./walls.js";
 
 const FLOOR_SPR = { corridor: "floor_corridor", great: "floor_great", dormitory: "floor_dorm", infirmary: "floor_infirm", lodge: "floor_lodge" };
-const IS_TV = typeof location !== "undefined" && (new URLSearchParams(location.search).has("tv") || /SmartTV|Web0S/i.test(globalThis.navigator?.userAgent || ""));
 const MOST_PIXELS = (IS_TV ? 8 : globalThis.navigator?.maxTouchPoints ? 16 : 60) * 1e6;   // of one picture: TVs, phones and tablets take no larger one
 const NIGHT = 0.5;   // how dark a hall is where nobody works
-export const BEAT_MS = 120;   // the fires and the figures change their pose on this beat, or on each second, third or fourth
 const KEPT_MS = 45;          // what stands still is kept for so long, and only what runs is painted in every frame. A television keeps it for a beat
 const GLIDE_MS = IS_TV ? 140 : KEPT_MS;   // the same behind a camera that glides: a TV needs 0.1 ms to copy a picture, but 3.5 ms if it has just been painted
 const beatOf = ms => Math.floor(ms / BEAT_MS);
@@ -65,7 +64,7 @@ export class TileDrawer {
     this._front = null;      // see _foreground()
     this._sheet = null;      // the sprites on a canvas
     this._screens = [];
-    this._rolling = new Set();   // halls in full light: their trains are painted in every frame
+    this._rolling = new Set();   // halls in full light with an active or braking train: painted in every frame
     this.trains = false;         // one of them rolls in sight
     this._last = 0;              // when the last picture was painted
     img.addEventListener("load", () => { this.ready = true; });
@@ -308,11 +307,13 @@ export class TileDrawer {
 
   /** Everything behind the dwarves, without the trains that roll and the screens of the mines. */
   _background(ctx, r, crowd, nowMs, stand) {
-    const { world } = r, slowMs = IS_TV ? nowMs - nowMs % (2 * BEAT_MS) : nowMs;   // on a television all that only glows or drifts moves on each second beat, and between them only the fires are painted
+    const { world } = r;
+    const beatMs = IS_TV ? nowMs - nowMs % BEAT_MS : nowMs;
+    const slowMs = IS_TV ? nowMs - nowMs % TV_QUIET_MS : nowMs;
     this._rolling.clear();
-    for (const hall of world.halls.values()) if (crowd.halls.has(hall.id) && !this._dusk.get(slotOf(hall))) this._rolling.add(hall.id);
+    for (const hall of world.halls.values()) if (crowd.halls.has(hall.id) && !this._dusk.get(slotOf(hall)) && trainActive(world, hall)) this._rolling.add(hall.id);
     this.still.show(ctx, r);
-    drawSurfaceLive(ctx, this, r, nowMs);
+    drawSurfaceLive(ctx, this, r, beatMs, slowMs);
     for (const d of this._shown.live) stand(d);
     drawRoomVarietyLive(ctx, r, crowd, nowMs, slowMs);
     drawMineTrains(ctx, r, nowMs, hall => !this._rolling.has(hall.id));
@@ -320,8 +321,8 @@ export class TileDrawer {
     this._drawDusk(ctx, r, crowd, nowMs);
     drawHallSignals(ctx, r, crowd, slowMs, this.bake);
     drawLivingMines(ctx, r, slowMs);
-    drawLinkedPortal(ctx, r, nowMs, this.bake);
-    drawKegDrips(ctx, r, nowMs);
+    drawLinkedPortal(ctx, r, slowMs, this.bake);
+    drawKegDrips(ctx, r, beatMs);
     drawEdges(ctx, this, r, crowd);
   }
 
@@ -384,9 +385,23 @@ export class TileDrawer {
 
   /** Someone in sight walks, falls or builds, so all that stands before the map is looked at in every frame. */
   hurry({ sim, builders }, inSight) {
-    if (sim.flashes.length || sim.handoffs?.length || sim.merges?.length || sim.compactions?.length || sim.beams?.length) return true;
-    if (builders && (builders.active.size || builders.masons.some(m => m.path.length && inSight(m.x, m.y)))) return true;
-    for (const s of sim.stones) if (lift(s) !== 0) return true;
+    const span = (x0, y0, x1, y1, m) => inSight(Math.min(x0, x1) - m, Math.min(y0, y1) - m, Math.abs(x1 - x0) + 2 * m, Math.abs(y1 - y0) + 2 * m);
+    for (const f of sim.flashes) if (inSight(f.x - SHINE_REACH, f.y - SHINE_REACH, 1 + 2 * SHINE_REACH, 1 + 2 * SHINE_REACH)) return true;
+    for (const b of sim.beams || []) if (span(b.fx, b.fy, b.tx, b.ty, 2)) return true;
+    for (const h of sim.handoffs || []) {
+      const dst = sim.activeUnits.get(h.toId);
+      if (span(h.fx, h.fy, dst ? dst.x : h.tx, dst ? dst.y : h.ty, 3)) return true;
+    }
+    for (const m of sim.merges || []) if (inSight(m.x - 2, m.y - 4, 5, 6)) return true;
+    for (const c of sim.compactions || []) if (span(c.x, c.y, c.tx, c.ty, 3)) return true;
+    if (builders) {
+      for (const job of builders.active.values()) if (inSight(job.bounds.x, job.bounds.y, job.bounds.w, job.bounds.h)) return true;
+      if (builders.masons.some(m => m.path.length && inSight(m.x, m.y))) return true;
+    }
+    for (const s of sim.stones) {
+      const up = lift(s);
+      if (up !== 0 && inSight(s.x, s.floor - (up ?? s.high), 1, (up ?? s.high) + 1)) return true;
+    }
     for (const u of sim.activeUnits.values()) if (u.path.length && inSight(u.x - 1, u.y - 1, 3, 3)) return true;
     return false;
   }
@@ -398,10 +413,12 @@ export class TileDrawer {
   _frontOf(r, view, area, nowMs, tools) {
     const f = this._front ??= { then: -Infinity, ledger: new Ledger() }, { width, height } = r.ctx.canvas;
     const sig = `${this.painted}|${r.selectedId}|${r.hover?.unit?.id}|${width}|${height}`;
-    const waits = this._scene.then === nowMs && nowMs - this._last < BEAT_MS / 2 && nowMs - f.then < 2 * BEAT_MS;
-    if (f.area !== area || f.sig !== sig || (!waits && stale(f.then, nowMs)) || this.hurry(r, tools.seen)) {
+    const waits = this._scene.then === nowMs && nowMs - this._last < (IS_TV ? BEAT_MS : BEAT_MS / 2) && nowMs - f.then < 2 * BEAT_MS;
+    const moving = this.hurry(r, tools.seen);
+    // Repaint the landing pose even when the last walker stops within a beat.
+    if (moving || f.moving || f.area !== area || f.sig !== sig || (!waits && stale(f.then, nowMs))) {
       const g = this._open(f, r, area), whole = !this._even || f.then === -Infinity;
-      f.then = nowMs; f.sig = sig;
+      f.then = nowMs; f.sig = sig; f.moving = moving;
       this._foreground(g, view, nowMs, tools);
       if (view === r) this._overheads(g, r, nowMs);
       g.close(whole);
@@ -488,6 +505,7 @@ export class TileDrawer {
     const crowd = census(world, sim);
     const seen = sightOf(r), inSight = view === r ? seen : sightOf(view);   // by the screen, and by the kept pictures
 
+    const slowMs = IS_TV ? nowMs - nowMs % TV_QUIET_MS : nowMs;
     // Fires and lamps go out where nobody works (third frame). Desk curios sit cleanly on top of desk_long.
     const lit = d => !d.hall || crowd.halls.has(d.hall);
     const stand = (d, g = ctx) => {
@@ -501,7 +519,7 @@ export class TileDrawer {
       this.big(g, d.spr, frame, px, py, u, d.flip);
       if (d.spr === "desk_long" && d.hall) {
         const hall = world.halls.get(d.hall);
-        if (hall?.plan) drawDeskCurio(g, px, py, u, roomStyleFor(hall.seed).desk, nowMs, reducedMotion, awake);
+        if (hall?.plan) drawDeskCurio(g, px, py, u, roomStyleFor(hall.seed).desk, slowMs, reducedMotion, awake);
       }
     };
     if (area) this._copy(ctx, this._sceneOf(r, view, area, crowd, nowMs, stand), r);

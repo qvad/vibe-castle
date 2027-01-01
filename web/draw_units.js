@@ -1,5 +1,6 @@
 // The dwarves in the graphics look, living workshop animations, social life, reforge choreography, guard/bars, and bubbles.
 import { PAL, PROVIDER_COLOR } from "./palette.js";
+import { POSE_MS } from "./cadence.js";
 import { drawBubbles, makeBubbleItem } from "./bubbles.js";
 import { swarmColor } from "./hall_fx.js";
 
@@ -260,7 +261,7 @@ function stampAt(ctx, bake, key, px, py, sc, x, y, w, h, paint) {
 export function drawDwarf(ctx, drawer, r, u, nowMs, allUnits = null, parentIds = null) {
   const { world, sim, tile: t, camX, camY, reducedMotion } = r, sc = t / 16, { bake } = drawer;
   const anim = reducedMotion ? 0 : Math.floor(nowMs / 360);
-  const tick = reducedMotion ? 0 : Math.floor(nowMs / 120);
+  const tick = reducedMotion ? 0 : Math.floor(nowMs / POSE_MS);
   const pos = reforgeDrawPos(r, u, nowMs);
   const px = Math.round(pos.x * t - camX), py = Math.round(pos.y * t - camY);
   const prov = PROVIDER_COLOR[u.provider] ? u.provider : "other", bed = pos.watching ? undefined : bedOf(world, u);

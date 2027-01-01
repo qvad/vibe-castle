@@ -14,7 +14,7 @@ async function fetchJson(url, timeoutMs = 2500) {
 
 export class FeedClient {
   constructor(handlers) {
-    this.h = handlers; // { onState, onEvents, onCommands, onContext, onMachine, onConnection, held }
+    this.h = handlers; // { onState, onEvents, onMachine, onConnection, held }
     this.env = new URLSearchParams(location.search).get("env");
     this.run = undefined;   // the start of the server that counted the cursor; an older server does not tell it
     this.cursor = 0;
@@ -88,12 +88,8 @@ export class FeedClient {
       return;
     }
     if (typeof data.cursor === "number") this.cursor = data.cursor;
-    if (data.events && data.events.length) this.h.onEvents(data.events, data.ctx, data.meta);
-    else {
-      if (data.ctx) this.h.onContext(data.ctx);
-      if (data.meta && this.h.onMeta) this.h.onMeta(data.meta);
-    }
-    if (data.cmds) this.h.onCommands(data.cmds);
+    // Deliver the whole poll together so all new paths start at the same time.
+    if (data.events?.length || data.ctx || data.meta || data.cmds) this.h.onEvents(data);
   }
 
   async fetchUnit(id) {

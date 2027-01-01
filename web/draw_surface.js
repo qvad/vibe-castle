@@ -312,12 +312,26 @@ function solarAt(simTime) {
   const dawn = h >= 5 && h <= 8 ? Math.sin(((h - 5) / 3) * Math.PI) : 0;
   const dusk = h >= 17.5 && h <= 20.5 ? Math.sin(((h - 17.5) / 3) * Math.PI) : 0;
   const night = h >= 19.5 ? smooth(19.5, 21.0, h) : h <= 6.5 ? 1 - smooth(5.0, 6.5, h) : 0;
-  return { dawn, dusk, night };
+  return {
+    dawn, dusk, night,
+    dawnWash: dawn > 0.04 ? `rgba(242,168,122,${(0.14 * dawn).toFixed(3)})` : "",
+    dawnMist: dawn > 0.04 ? `rgba(235,230,220,${(0.18 * dawn).toFixed(3)})` : "",
+    duskWash: dusk > 0.04 ? `rgba(218,108,66,${(0.19 * dusk).toFixed(3)})` : "",
+    duskGlint: dusk > 0.04 ? `rgba(245,213,92,${(0.45 * dusk).toFixed(3)})` : "",
+    nightWash: night > 0.04 ? `rgba(14,18,46,${(0.40 * night).toFixed(3)})` : "",
+    star: night > 0.04 ? `rgba(235,230,220,${(0.55 * night).toFixed(3)})` : "",
+    flyOn: night > 0.04 ? `rgba(255,239,155,${(0.85 * night).toFixed(3)})` : "",
+    flyOff: night > 0.04 ? `rgba(242,148,70,${(0.45 * night).toFixed(3)})` : "",
+    millLit: night > 0.04 ? `rgba(245,213,92,${(0.85 * night).toFixed(3)})` : "",
+    millHalo: night > 0.04 ? `rgba(242,148,70,${(0.28 * night).toFixed(3)})` : "",
+    moonBright: night > 0.04 ? `rgba(235,230,220,${(0.65 * night).toFixed(3)})` : "",
+    moonCut: night > 0.04 ? `rgba(14,18,46,${(0.55 * night).toFixed(3)})` : "",
+  };
 }
 
 function drawSkyTint(ctx, r, nowMs) {
   const { world, sim, tile: t, camX, camY, viewW, reducedMotion } = r;
-  const { dawn, dusk, night } = solar(sim.simTime);
+  const s = solar(sim.simTime), { dawn, dusk, night } = s;
   const time = reducedMotion ? 0 : nowMs, minX = (camX * 16) / t - 8, maxX = ((camX + viewW) * 16) / t + 8;
   if (dawn <= 0.04 && dusk <= 0.04 && night <= 0.04) return;
 
@@ -328,41 +342,39 @@ function drawSkyTint(ctx, r, nowMs) {
 
   // Dawn mist, golden-hour dusk glaze, or starry indigo night painted over grass & brook (before works so furnace glow pops).
   if (dawn > 0.04) {
-    rect(`rgba(242,168,122,${(0.14 * dawn).toFixed(3)})`, 0, 0, 1344, 166);
+    rect(s.dawnWash, 0, 0, 1344, 166);
     for (let i = 0; i < 6; i++) {
       const mx = Math.floor((time / 90 + i * 230) % 1344) - 40;
       const my = 52 + (i % 3) * 10;
-      rect(`rgba(235,230,220,${(0.18 * dawn).toFixed(3)})`, mx, my, 46 + (i % 3) * 14, 3);
+      rect(s.dawnMist, mx, my, 46 + (i % 3) * 14, 3);
     }
   }
   if (dusk > 0.04) {
-    rect(`rgba(218,108,66,${(0.19 * dusk).toFixed(3)})`, 0, 0, 1344, 166);
-    const glint = `rgba(245,213,92,${(0.45 * dusk).toFixed(3)})`;
+    rect(s.duskWash, 0, 0, 1344, 166);
     for (let i = 0; i < 14; i++) {
       const gx = (i * 97 + Math.floor(time / 70)) % 1300;
       if (gx < minX || gx > maxX || gx > 630 && gx < 710) continue;
       const gy = (gx >= 880 ? 28 : 60 + bend(gx)) + (i % 7);
-      rect(glint, gx, gy, 4 + (i % 4), 1);
+      rect(s.duskGlint, gx, gy, 4 + (i % 4), 1);
     }
   }
   if (night > 0.04) {
-    const star = `rgba(235,230,220,${(0.55 * night).toFixed(3)})`, flyOn = `rgba(255,239,155,${(0.85 * night).toFixed(3)})`, flyOff = `rgba(242,148,70,${(0.45 * night).toFixed(3)})`;
-    rect(`rgba(14,18,46,${(0.40 * night).toFixed(3)})`, 0, 0, 1344, 166);
+    rect(s.nightWash, 0, 0, 1344, 166);
     // Warm mill window glow at night
     if (world.works) {
-      rect(`rgba(245,213,92,${(0.85 * night).toFixed(3)})`, 49 * 16 + 3, 2 * 16 + 3, 10, 10);
-      rect(`rgba(242,148,70,${(0.28 * night).toFixed(3)})`, 49 * 16 - 2, 3 * 16 + 2, 20, 12);
+      rect(s.millLit, 49 * 16 + 3, 2 * 16 + 3, 10, 10);
+      rect(s.millHalo, 49 * 16 - 2, 3 * 16 + 2, 20, 12);
     }
     // Moon & twinkling star reflections in the brook
     const shimmer = reducedMotion ? 0 : Math.round(Math.sin(time / 340));
-    rect(`rgba(235,230,220,${(0.65 * night).toFixed(3)})`, 216 + shimmer, 68, 5, 4);
-    rect(`rgba(14,18,46,${(0.55 * night).toFixed(3)})`, 218 + shimmer, 68, 3, 3);
+    rect(s.moonBright, 216 + shimmer, 68, 5, 4);
+    rect(s.moonCut, 218 + shimmer, 68, 3, 3);
     for (let i = 0; i < 18; i++) {
       const sx = 24 + ((i * 73) % 1280);
       if (sx < minX || sx > maxX || sx > 632 && sx < 708 || sx > 840 && sx < 886) continue;
       const sy = (sx >= 880 ? 24 : 56 + bend(sx)) + ((i * 11) % 12);
       const tw = reducedMotion || ((Math.floor(time / 320) + i * 3) % 5 !== 0);
-      if (tw) rect(star, sx, sy, 1, 1);
+      if (tw) rect(s.star, sx, sy, 1, 1);
     }
     // Surface fireflies over grass and brook
     if (!reducedMotion) {
@@ -372,7 +384,7 @@ function drawSkyTint(ctx, r, nowMs) {
         if (fx < minX || fx > maxX) continue;
         const fy = Math.round(18 + ((i * 37) % 120) + Math.sin(a * 1.5) * 8);
         const on = ((Math.floor(time / 220) + i) % 4) < 2;
-        rect(on ? flyOn : flyOff, fx, fy, 2, 2);
+        rect(on ? s.flyOn : s.flyOff, fx, fy, 2, 2);
       }
     }
   }
@@ -488,7 +500,7 @@ function drawWeather(ctx, r, nowMs) {
   }
 }
 
-export function drawSurfaceLive(ctx, drawer, r, nowMs) {
+export function drawSurfaceLive(ctx, drawer, r, nowMs, slowMs = nowMs) {
   const { sim, tile: t, camX, camY, viewW, reducedMotion } = r;
   if (!r.world.towers || camY >= 13 * t) return;
   const minX = (camX * 16) / t - 8, maxX = ((camX + viewW) * 16) / t + 8;
@@ -501,8 +513,8 @@ export function drawSurfaceLive(ctx, drawer, r, nowMs) {
     ctx.restore();
   }
   if (camY < 10.5 * t) {
-    drawSkyTint(ctx, r, nowMs);
-    drawWorksTiles(ctx, drawer, r, nowMs);
+    drawSkyTint(ctx, r, slowMs);
+    drawWorksTiles(ctx, drawer, r, nowMs, slowMs);
   }
   drawWeather(ctx, r, nowMs);
   if (camY < 10 * t) {

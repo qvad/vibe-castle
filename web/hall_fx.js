@@ -1,5 +1,6 @@
 // Pictorial storytelling layers for halls, swarms, handoffs, cache warmth, plan candles, living mines and burn-rate kegs.
 import { whenLost } from "./bake.js";
+import { BEAT_MS, IS_TV, POSE_MS } from "./cadence.js";
 import { ELEMENTS } from "./fengshui.js";
 import { hashStr } from "./names.js";
 import { PAL, PROVIDER_COLOR } from "./palette.js";
@@ -98,7 +99,8 @@ export function rollTrain(id, home, lo, hi, top, nowMs, { defaultDir = 1, defaul
     s = { x: startX, v: 0, dir: saved?.dir || defaultDir, tool: saved?.tool || defaultTool, then: nowMs, parked: true };
     TRAINS.set(id, s);
   }
-  const dt = Math.min(0.16, Math.max(0, (nowMs - s.then) / 1000));
+  // Until its hall lights up, a moving train may only be drawn on quiet TV frames.
+  const dt = Math.min(IS_TV ? 0.32 : 0.16, Math.max(0, (nowMs - s.then) / 1000));
   s.then = nowMs;
   if (top <= 0) {
     // Smoothly brake and keep the cart parked right where it stopped (clamped to track bounds)
@@ -505,7 +507,8 @@ export function drawSwarmAndRituals(ctx, r, units, nowMs) {
     ctx.strokeStyle = col;
     ctx.lineWidth = Math.max(1, Math.round(u * (focused ? 2 : 1.2)));
     ctx.setLineDash([Math.max(4, Math.round(4 * u)), Math.max(3, Math.round(3 * u))]);
-    ctx.lineDashOffset = reducedMotion ? 0 : -(nowMs / (focused ? 45 : 70));
+    // Advance less than half a dash cycle between quiet frames.
+    ctx.lineDashOffset = reducedMotion ? 0 : -(nowMs / (focused ? 45 : 70)) * (BEAT_MS / POSE_MS);
     ctx.globalAlpha = focused ? 0.85 : 0.38;
     for (const ch of children) {
       if (!focused && ch.project !== root.project) continue;
@@ -727,6 +730,16 @@ export function drawLivingMines(ctx, r, nowMs) {
       ctx.globalAlpha = 1;
     }
   }
+}
+
+/** True if a hall's mine train is rolling, braking, or has active commands to haul. */
+export function trainActive(world, hall) {
+  const s = TRAINS.get(hall.id);
+  if (s && s.v > 0.05) return true;
+  const terms = world.terminals.mines.get(hall.id);
+  if (!terms) return false;
+  for (const c of terms) if (c.state === "run" || c.state === "fail") return true;
+  return false;
 }
 
 /** Paint per-hall parked mine carts & coupled tool-themed trains BEFORE _drawDusk so dark mines dim naturally. True if one of them rolls. */

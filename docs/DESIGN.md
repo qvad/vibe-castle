@@ -135,7 +135,7 @@ Graphics use a 16 px grid. `tools/make_sprites.py` packs 482 named sprites into 
 ## Technical rules
 
 - The page uses JavaScript modules without a build step. Feed text goes into text nodes. Still parts of the map are cached off screen.
-- The main loop targets 30 ms between draws on desktop, or 15 ms while the camera or something in view moves. TV mode targets 48 ms during motion and follows a 120 ms animation beat otherwise. Hidden tabs are skipped. Reduced motion holds the walking frames and mill wheel still.
+- The main loop targets 30 ms between draws on desktop, or 15 ms while the camera or something in view moves. TV mode targets 15 frames per second during motion and one frame every 240 ms in quiet scenes. Pressing a remote key requests a frame immediately. Hidden tabs are skipped. Reduced motion holds the walking frames and mill wheel still.
 - On a lost connection the status line reports the loss, and so does the line of the calm view. When the server answers but cannot read T3 Code's data, they say that instead. Machine readings drop out. The feed client asks for a full state on recovery.
 - `window.fort.debug()` returns the following object. A question mark in a value below means the value can be null.
 
