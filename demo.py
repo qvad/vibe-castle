@@ -91,6 +91,10 @@ class DemoFeed(Feed):
         self.limits = [{"name": "Claude · Weekly", "left": 58.0, "resets": t + 4 * 86400000, "at": t, "burn": 3.8},
                        {"name": "Codex · Weekly", "left": 91.0, "resets": t + 6 * 86400000, "at": t},
                        {"name": "Gemini · 5-hour", "left": 12.0, "resets": t + 7200000, "at": t, "burn": 16.5, "eta": 2618000}]
+        self.tokens = [{"provider": "codex",  "total": 148200000, "input": 147100000, "cached": 141200000, "output": 1100000, "turns": 64},
+                       {"provider": "local",  "total":  62400000, "input":  59800000, "cached":  52100000, "output": 2600000, "turns": 41},
+                       {"provider": "gemini", "total":  34900000, "input":  34400000, "cached":  31800000, "output":  500000, "turns": 18},
+                       {"provider": "claude", "total":  19500000, "input":  19100000, "cached":  17600000, "output":  400000, "turns": 12}]
         self.caravans = [{"name": "Nightly report", "next": t + 90000}, {"name": "Weekly upkeep", "next": t + 5 * 3600000}]
         self._seed_telemetry(t)
 

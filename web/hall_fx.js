@@ -1,10 +1,226 @@
-// Pictorial storytelling layers for halls, swarms, handoffs, cache warmth, plan candles and burn-rate kegs.
+// Pictorial storytelling layers for halls, swarms, handoffs, cache warmth, plan candles, living mines and burn-rate kegs.
 import { ELEMENTS } from "./fengshui.js";
-import { G, PAL, PROVIDER_COLOR } from "./palette.js";
+import { hashStr } from "./names.js";
+import { PAL, PROVIDER_COLOR } from "./palette.js";
 import { HALL } from "./plans.js";
 import { shineOf } from "./light.js";
+import { rFn } from "./room_variety.js";
 
 const SWARM_COLORS = [PAL.cyan, PAL.magenta, PAL.yellow, PAL.green, PAL.orange, PAL.blue];
+
+const CART_PALETTES = [
+  { body: "#3c4b62", trim: "#8595a1", cargo: "#597dce", accent: "#6dc2ca" }, // cobalt steel
+  { body: "#593326", trim: "#d27d2c", cargo: "#dad45e", accent: "#fff6c8" }, // forge bronze
+  { body: "#274736", trim: "#6daa2c", cargo: "#94dc5c", accent: "#deeed6" }, // emerald timber
+  { body: "#4a243d", trim: "#a8569f", cargo: "#d97fd0", accent: "#fff3b5" }, // amethyst iron
+  { body: "#223b52", trim: "#4f8fba", cargo: "#6dc2ca", accent: "#deeed6" }, // glacier cyan
+  { body: "#5a2422", trim: "#d04648", cargo: "#f29446", accent: "#ffdf55" }, // crimson ember
+  { body: "#4f4024", trim: "#d2aa99", cargo: "#f2d8a0", accent: "#dad45e" }, // parchment brass
+  { body: "#2f3d2e", trim: "#8595a1", cargo: "#6daa2c", accent: "#ffdf55" }, // olive ore
+  { body: "#3a2e52", trim: "#7c6bc4", cargo: "#9eb8ff", accent: "#fff6c8" }, // indigo crystal
+  { body: "#52351f", trim: "#e09f4a", cargo: "#f29446", accent: "#fff3b5" }, // copper amber
+];
+const CARGO_KINDS = ["gems", "crates", "barrels", "scrolls", "gears", "coils"];
+const TOOL_CARGO = {
+  git: "crates", gh: "crates", docker: "crates", podman: "crates", rsync: "crates", tar: "crates", zip: "crates", cp: "crates", mv: "crates",
+  npm: "barrels", pnpm: "barrels", yarn: "barrels", bun: "barrels", pip: "barrels", pip3: "barrels", uv: "barrels", brew: "barrels", apt: "barrels",
+  rg: "scrolls", grep: "scrolls", find: "scrolls", fd: "scrolls", cat: "scrolls", sed: "scrolls", awk: "scrolls", jq: "scrolls", ls: "scrolls", wc: "scrolls", sqlite3: "scrolls",
+  make: "gears", cmake: "gears", ninja: "gears", pytest: "gears", unittest: "gears", vitest: "gears", jest: "gears", bash: "gears", sh: "gears", zsh: "gears",
+  curl: "coils", wget: "coils", ssh: "coils", scp: "coils", ffmpeg: "coils", playwright: "coils", bwrap: "coils", systemctl: "coils",
+  python: "gems", python3: "gems", node: "gems", cargo: "gems", rustc: "gems", go: "gems", tsc: "gems", gcc: "gems", clang: "gems", javac: "gems",
+};
+
+/** Memoized cache mapping raw & normalized command/tool name -> { tool, body, trim, cargo, accent, kind }. */
+export const TOOL_CART_CACHE = new Map();
+const CART_SPRITE_CACHE = new Map();
+const TRAINS = new Map();
+const TRAIN_ACC = 6; // tiles/s^2 for smooth acceleration & end-of-track braking
+const CART_POS_KEY = "vibe-castle-cart-pos-v1";
+let savedCartPos = null;
+
+function loadSavedCarts() {
+  if (savedCartPos) return savedCartPos;
+  savedCartPos = {};
+  try {
+    const raw = typeof localStorage !== "undefined" && localStorage.getItem(CART_POS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") savedCartPos = parsed;
+    }
+  } catch { /* private browsing / unavailable */ }
+  return savedCartPos;
+}
+
+function saveCartPos(id, x, dir, tool) {
+  const bag = loadSavedCarts();
+  const rx = Math.round(x * 100) / 100;
+  const prev = bag[id];
+  if (prev && prev.x === rx && prev.dir === dir && prev.tool === tool) return;
+  bag[id] = { x: rx, dir, tool };
+  const keys = Object.keys(bag);
+  if (keys.length > 64) delete bag[keys[0]];
+  try { if (typeof localStorage !== "undefined") localStorage.setItem(CART_POS_KEY, JSON.stringify(bag)); } catch { /* ignore */ }
+}
+
+function toolKeyOf(raw) {
+  const first = String(raw || "").trim().split(/\s+/)[0] || "";
+  const base = first.replace(/^["']|["']$/g, "").split(/[/\\]/).pop() || "";
+  return base.toLowerCase().replace(/\.(py|sh|js|mjs|ts|exe)$/, "") || "cmd";
+}
+
+/** Deterministic cached cart color palette & cargo silhouette derived from the command's tool name. */
+export function cartStyleFor(toolName) {
+  const raw = String(toolName || "");
+  const fastHit = TOOL_CART_CACHE.get(raw);
+  if (fastHit) return fastHit;
+  const key = toolKeyOf(raw);
+  let style = TOOL_CART_CACHE.get(key);
+  if (!style) {
+    if (TOOL_CART_CACHE.size > 512) TOOL_CART_CACHE.clear();
+    const h = hashStr("cart:" + key);
+    const pal = CART_PALETTES[h % CART_PALETTES.length];
+    const kind = TOOL_CARGO[key] || CARGO_KINDS[(h >>> 4) % CARGO_KINDS.length];
+    style = Object.freeze({ tool: key, body: pal.body, trim: pal.trim, cargo: pal.cargo, accent: pal.accent, kind });
+    TOOL_CART_CACHE.set(key, style);
+  }
+  if (raw && raw !== key && TOOL_CART_CACHE.size < 512) TOOL_CART_CACHE.set(raw, style);
+  return style;
+}
+
+/** Smoothly advance a hall's mine train between [lo, hi], or brake smoothly to rest in place when idle (top === 0). */
+export function rollTrain(id, home, lo, hi, top, nowMs, { defaultDir = 1, defaultTool = "" } = {}) {
+  let s = TRAINS.get(id);
+  if (!s) {
+    if (TRAINS.size > 64) TRAINS.clear();
+    const saved = loadSavedCarts()[id];
+    const startX = saved && Number.isFinite(saved.x) ? Math.max(lo, Math.min(hi, saved.x)) : home;
+    s = { x: startX, v: 0, dir: saved?.dir || defaultDir, tool: saved?.tool || defaultTool, then: nowMs, parked: true };
+    TRAINS.set(id, s);
+  }
+  const dt = Math.min(0.1, Math.max(0, (nowMs - s.then) / 1000));
+  s.then = nowMs;
+  if (top <= 0) {
+    // Smoothly brake and keep the cart parked right where it stopped (clamped to track bounds)
+    if (s.v > 0) {
+      s.v = Math.max(0, s.v - TRAIN_ACC * dt);
+      s.x = Math.max(lo, Math.min(hi, s.x + s.dir * s.v * dt));
+    } else {
+      s.x = Math.max(lo, Math.min(hi, s.x));
+    }
+    if (s.v === 0 && !s.parked) {
+      s.parked = true;
+      saveCartPos(id, s.x, s.dir, s.tool);
+    }
+    return s;
+  }
+  s.parked = false;
+  if (s.x < lo) s.dir = 1;
+  else if (s.x > hi) s.dir = -1;
+  const room = s.dir > 0 ? hi - s.x : s.x - lo;
+  if (room < 0.04) {
+    s.v = 0;
+    s.x = s.dir > 0 ? hi : lo;
+    if (hi - lo > 0.1) s.dir = -s.dir;
+    return s;
+  }
+  s.v = Math.min(top, s.v + TRAIN_ACC * dt, Math.sqrt(2 * TRAIN_ACC * room));
+  s.x += s.dir * Math.min(room, s.v * dt);
+  return s;
+}
+
+/** Cached static cart chassis + cargo sprite at the active tile scale (draws only wheels, lamp cone & sparks live). */
+function cartSpriteOf(style, failed, lead, dir, u) {
+  const t = Math.max(16, Math.round(u * 16));
+  const key = `${style.tool}|${failed ? 1 : 0}|${lead ? 1 : 0}|${dir > 0 ? 1 : -1}|${t}`;
+  let canvas = CART_SPRITE_CACHE.get(key);
+  if (canvas) return canvas;
+  if (CART_SPRITE_CACHE.size > 256) CART_SPRITE_CACHE.clear();
+  const su = t / 16;
+  canvas = document.createElement("canvas");
+  canvas.width = t;
+  canvas.height = Math.round(13 * su);
+  const c = canvas.getContext("2d");
+  c.imageSmoothingEnabled = false;
+  const rpx = rFn(c, 0, 0, su);
+  const cargoCol = failed ? PAL.red : style.cargo;
+  const accentCol = failed ? PAL.yellow : style.accent;
+  switch (style.kind) {
+    case "crates":
+      rpx(2, 1, 6, 5, "#140c1c"); rpx(3, 2, 4, 3, cargoCol); rpx(3, 2, 4, 1, accentCol); rpx(4, 3, 2, 1, "#140c1c44");
+      rpx(7, 2, 6, 4, "#140c1c"); rpx(8, 3, 4, 2, style.trim); rpx(9, 3, 2, 2, accentCol);
+      break;
+    case "barrels":
+      for (const bx of [3, 8]) {
+        rpx(bx, 1, 5, 5, "#140c1c"); rpx(bx + 1, 2, 3, 3, cargoCol);
+        rpx(bx + 1, 2, 1, 3, accentCol); rpx(bx + 1, 3, 3, 1, "#140c1c66");
+      }
+      break;
+    case "scrolls":
+      rpx(2, 2, 11, 4, "#140c1c"); rpx(3, 3, 9, 2, "#f2d8a0");
+      rpx(3, 2, 4, 1, "#fff6c8"); rpx(8, 2, 4, 1, "#fff6c8");
+      rpx(6, 2, 2, 3, cargoCol); rpx(6, 2, 1, 1, accentCol);
+      break;
+    case "gears":
+      rpx(3, 1, 5, 5, "#140c1c"); rpx(4, 2, 3, 3, cargoCol); rpx(4, 2, 1, 1, "#fff6c8"); rpx(5, 3, 1, 1, "#140c1c");
+      rpx(8, 2, 5, 4, "#140c1c"); rpx(9, 3, 3, 2, accentCol); rpx(10, 3, 1, 1, "#140c1c");
+      break;
+    case "coils":
+      rpx(3, 1, 10, 5, "#140c1c");
+      for (const kx of [4, 7, 10]) { rpx(kx, 2, 2, 3, cargoCol); rpx(kx, 1, 2, 1, accentCol); rpx(kx, 2, 1, 1, "#fff6c8"); }
+      break;
+    default: // gems
+      rpx(3, 2, 10, 4, "#140c1c"); rpx(4, 3, 8, 3, cargoCol);
+      rpx(5, 1, 3, 3, accentCol); rpx(5, 1, 1, 1, "#ffffff"); rpx(9, 2, 2, 2, "#fff6c8");
+      break;
+  }
+  // Riveted iron-strapped mine cart hull with top lip highlight and bottom bevel shadow
+  rpx(1, 5, 14, 6, "#140c1c");
+  rpx(2, 6, 12, 4, style.body);
+  rpx(2, 6, 12, 1, style.trim);
+  rpx(2, 9, 12, 1, "#140c1c55");
+  rpx(4, 6, 1, 4, "#140c1c66"); rpx(11, 6, 1, 4, "#140c1c66");
+  rpx(5, 7, 6, 1, style.trim);
+  rpx(3, 7, 1, 1, "#fff6c888"); rpx(12, 7, 1, 1, "#fff6c888");
+  if (lead) rpx(dir > 0 ? 15 : 0, 8, 1, 3, style.trim);
+  CART_SPRITE_CACHE.set(key, canvas);
+  return canvas;
+}
+
+/** Draw one mine cart using its cached body/cargo sprite plus distance-driven wheels, headlamp and sparks. */
+function drawMineCart(ctx, cx, cy, u, dir, style, { lead = false, moving = false, failed = false, nowMs = 0, reducedMotion = false, dist = 0 } = {}) {
+  const rpx = rFn(ctx, cx, cy, u);
+  ctx.save();
+  if (lead && moving) {
+    ctx.globalAlpha = 0.24;
+    ctx.drawImage(shineOf(failed ? PAL.red : PAL.yellow), Math.round(cx + (dir > 0 ? 5 : -15) * u), Math.round(cy - 4 * u), Math.round(20 * u), Math.round(16 * u));
+    ctx.globalAlpha = 1;
+  }
+  const spr = cartSpriteOf(style, failed, lead, dir, u);
+  ctx.drawImage(spr, Math.round(cx), Math.round(cy), Math.round(16 * u), Math.round(13 * u));
+  if (lead) {
+    rpx(dir > 0 ? 12 : 2, 7, 2, 2, moving ? (failed ? PAL.red : PAL.yellow) : "#8595a1");
+  }
+  // Small animated top accent on gears/coils
+  if (moving && !reducedMotion) {
+    if (style.kind === "gears") rpx((Math.floor(nowMs / 200) & 1) ? 4 : 5, 0, 2, 1, failed ? PAL.yellow : style.accent);
+    else if (style.kind === "coils" && (Math.floor(nowMs / 200) & 1)) rpx(7, -1, 2, 2, "#fff6c8");
+  }
+  // Distance-driven wheels slow and stop smoothly with the train
+  const spin = moving && !reducedMotion ? (Math.floor(Math.abs(dist) * 16 / 3) & 1) : 0;
+  for (const wx of [3, 10]) {
+    rpx(wx, 10, 3, 3, "#140c1c");
+    rpx(wx + (spin ? (dir > 0 ? 1 : 0) : (dir > 0 ? 0 : 1)), 11, 2, 1, "#d2aa99");
+  }
+  if (moving && !reducedMotion) {
+    if ((Math.floor(nowMs / 100) & 1) === 0) rpx(dir > 0 ? 0 : 15, 12, 2, 1, failed ? PAL.red : PAL.orange);
+    if (failed) {
+      const rise = (nowMs / 450) % 1;
+      ctx.globalAlpha = (1 - rise) * 0.75;
+      rpx(6 + Math.sin(rise * 6) * 2, -rise * 8, 3, 3, rise < 0.45 ? PAL.red : "#4e4a4e");
+    }
+  }
+  ctx.restore();
+}
 
 /** Deterministic 7x7 mirrored crest stitch used on hall carpets and doorway shields. */
 export function stitchCrest(ctx, seed, cx, top, color, u = 1) {
@@ -222,33 +438,39 @@ function drawPrBeacon(ctx, px, py, u, pr, nowMs, reducedMotion) {
 export function drawSwarmAndRituals(ctx, r, units, nowMs) {
   const { sim, tile: t, camX, camY, reducedMotion } = r, u = t / 16;
 
-  // 1. Highlight master <-> subagent lineage threads when either is hovered or selected
+  // 1. Master <-> subagent lineage threads: subtle live threads for active squads (TV-friendly) + bright on focus
   const focusId = r.selectedId || r.hover?.unit?.id;
-  if (focusId) {
-    const focus = sim.activeUnits.get(focusId);
-    const rootId = focus?.parent || focus?.id;
-    const root = rootId && sim.activeUnits.get(rootId);
-    if (root) {
-      const children = [...sim.activeUnits.values()].filter(c => c.parent === root.id);
-      if (children.length) {
-        const col = swarmColor(root, sim.activeUnits.values()) || PAL.yellow;
-        const rx = Math.round((root.x + 0.5) * t - camX), ry = Math.round((root.y + 0.5) * t - camY);
-        ctx.save();
-        ctx.strokeStyle = col;
-        ctx.lineWidth = Math.max(2, Math.round(u * 2));
-        ctx.setLineDash([Math.max(4, Math.round(4 * u)), Math.max(3, Math.round(3 * u))]);
-        ctx.lineDashOffset = reducedMotion ? 0 : -(nowMs / 45);
-        ctx.globalAlpha = 0.85;
-        for (const ch of children) {
-          const cx = Math.round((ch.x + 0.5) * t - camX), cy = Math.round((ch.y + 0.5) * t - camY);
-          ctx.beginPath();
-          ctx.moveTo(rx, ry);
-          ctx.lineTo(cx, cy);
-          ctx.stroke();
-        }
-        ctx.restore();
-      }
+  const focusRoot = focusId ? (sim.activeUnits.get(focusId)?.parent || focusId) : null;
+  const byParent = new Map();
+  for (const unit of sim.activeUnits.values()) {
+    if (!unit.parent) continue;
+    if (unit.parent === focusRoot || unit.status === "working" || unit.status === "waiting") {
+      const list = byParent.get(unit.parent) || [];
+      list.push(unit);
+      byParent.set(unit.parent, list);
     }
+  }
+  for (const [rootId, children] of byParent) {
+    const root = sim.activeUnits.get(rootId);
+    if (!root) continue;
+    const focused = rootId === focusRoot;
+    const col = swarmColor(root, sim.activeUnits.values()) || PAL.yellow;
+    const rx = Math.round((root.x + 0.5) * t - camX), ry = Math.round((root.y + 0.5) * t - camY);
+    ctx.save();
+    ctx.strokeStyle = col;
+    ctx.lineWidth = Math.max(1, Math.round(u * (focused ? 2 : 1.2)));
+    ctx.setLineDash([Math.max(4, Math.round(4 * u)), Math.max(3, Math.round(3 * u))]);
+    ctx.lineDashOffset = reducedMotion ? 0 : -(nowMs / (focused ? 45 : 70));
+    ctx.globalAlpha = focused ? 0.85 : 0.38;
+    for (const ch of children) {
+      if (!focused && ch.project !== root.project) continue;
+      const cx = Math.round((ch.x + 0.5) * t - camX), cy = Math.round((ch.y + 0.5) * t - camY);
+      ctx.beginPath();
+      ctx.moveTo(rx, ry);
+      ctx.lineTo(cx, cy);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   if (reducedMotion) return;
@@ -460,10 +682,17 @@ export function drawLivingMines(ctx, r, nowMs) {
       }
       ctx.restore();
     }
+  }
+}
 
-    // Rolling courier ore cart on the mine rail row when commands are running or failing
-    if (!reducedMotion && (running > 0 || failed > 0)) {
-      const railY = hall.bounds.y + 14;
+/** Paint per-hall parked mine carts & coupled tool-themed trains BEFORE _drawDusk so dark mines dim naturally. */
+export function drawMineTrains(ctx, r, nowMs) {
+  const { world, tile: t, camX, camY, viewW, viewH, reducedMotion } = r, u = t / 16;
+  const inSight = (x, y, w = 2, h = 2) => (x + w) * t > camX && (y + h) * t > camY && x * t < camX + viewW && y * t < camY + viewH;
+  for (const hall of world.halls.values()) {
+    const railY = hall.bounds.y + 14;
+    const dugLen = (hall.dug || []).length;
+    if (!hall._railBounds || hall._railBounds.n !== dugLen) {
       let minX = Infinity, maxX = -Infinity;
       for (const box of hall.dug || []) {
         if (box.y <= railY && box.y + box.h - 1 >= railY) {
@@ -471,45 +700,68 @@ export function drawLivingMines(ctx, r, nowMs) {
           maxX = Math.max(maxX, box.x + box.w - 1);
         }
       }
-      if (maxX - minX >= 4 && inSight(minX, railY - 1, maxX - minX + 1, 2)) {
-        const span = Math.max(1, maxX - minX - 3);
-        const speed = 0.00028 * (1 + Math.min(4, running) * 0.32);
-        const raw = ((nowMs * speed + (hall.plan?.seed || 0) * 0.01) % 2);
-        const frac = raw < 1 ? raw : 2 - raw;
-        const dir = raw < 1 ? 1 : -1;
-        const cx = (minX + 1.5 + frac * span) * t - camX;
-        const cy = railY * t - camY;
-        const cargoCol = failed ? PAL.red : PAL[hall.theme?.gem || "cyan"];
-        const rpx = (dx, dy, rw, rh, col) => {
-          ctx.fillStyle = col;
-          ctx.fillRect(Math.round(cx + dx * u), Math.round(cy + dy * u), Math.max(1, Math.round(rw * u)), Math.max(1, Math.round(rh * u)));
-        };
+      hall._railBounds = { n: dugLen, minX, maxX };
+    }
+    const { minX, maxX } = hall._railBounds;
+    if (maxX - minX < 4 || !inSight(minX, railY - 1, maxX - minX + 1, 2)) continue;
+
+    const terms = world.terminals.mines.get(hall.id) || [];
+    let running = 0;
+    const active = [];
+    for (const c of terms) {
+      if (c.state === "run") { running++; active.push(c); }
+      else if (c.state === "fail") active.push(c);
+    }
+    if (active.length > 1) active.sort((a, b) => a.n - b.n);
+
+    const leftSide = hall.side === "left";
+    const trackMin = leftSide ? minX + 0.35 : minX + 1.35;
+    const trackMax = leftSide ? maxX - 1.35 : maxX - 0.35;
+    const cy = railY * t - camY;
+    const home = hall.cartHome;
+
+    if (!active.length) {
+      const idleDir = leftSide ? 1 : -1;
+      const idleTool = hall.theme.ore;
+      const s = reducedMotion
+        ? { x: TRAINS.get(hall.id)?.x ?? home, v: 0, dir: TRAINS.get(hall.id)?.dir ?? idleDir, tool: TRAINS.get(hall.id)?.tool || idleTool }
+        : rollTrain(hall.id, home, trackMin, Math.max(trackMin, trackMax - 1), 0, nowMs, { defaultDir: idleDir, defaultTool: idleTool });
+      const moving = !reducedMotion && s.v > 0.05;
+      const idleStyle = cartStyleFor(s.tool || idleTool);
+      drawMineCart(ctx, s.x * t - camX, cy, u, s.dir, idleStyle, { lead: true, moving, nowMs, reducedMotion, dist: s.x });
+    } else {
+      const cars = active.slice(0, 3);
+      const step = 1.15;
+      const trainW = (cars.length - 1) * step + 1;
+      const actXs = active.map(c => c.x);
+      const b = hall.bounds;
+      const patMin = Math.max(trackMin, Math.min(b.x, ...actXs) - 0.5);
+      const patMax = Math.min(trackMax, Math.max(b.x + b.w - 1, ...actXs.map(x => x + 2)) + 0.5);
+      const hi = Math.max(patMin, patMax - trainW);
+      const topSpeed = 2.1 + Math.min(4, running) * 0.55;
+      const firstTool = cars[0].job?.w || cars[0].job?.l || `cmd-${cars[0].n}`;
+      const s = reducedMotion
+        ? { x: TRAINS.get(hall.id)?.x ?? (patMin + hi) / 2, v: 0, dir: 1, tool: firstTool }
+        : rollTrain(hall.id, home, patMin, hi, topSpeed, nowMs, { defaultDir: leftSide ? 1 : -1, defaultTool: firstTool });
+      s.tool = firstTool;
+      const leftEdge = s.x, dir = s.dir, moving = !reducedMotion && s.v > 0.05;
+      if (cars.length > 1) {
         ctx.save();
-        // Faint headlamp cone ahead of cart
-        ctx.globalAlpha = 0.25;
-        ctx.drawImage(shineOf(PAL.yellow), Math.round(cx + (dir > 0 ? 4 : -14) * u), Math.round(cy - 4 * u), Math.round(20 * u), Math.round(16 * u));
-        ctx.globalAlpha = 1;
-        // Glowing ore mound inside cart
-        rpx(3, 2, 10, 4, "#140c1c");
-        rpx(4, 3, 8, 3, cargoCol);
-        rpx(6, 2, 4, 2, "#fff6c8");
-        // Iron cart body
-        rpx(1, 5, 14, 6, "#140c1c");
-        rpx(2, 6, 12, 4, "#4e4a4e");
-        rpx(2, 6, 12, 1, "#8595a1");
-        rpx(dir > 0 ? 12 : 2, 7, 2, 2, PAL.yellow); // headlamp
-        // Rolling wheels
-        const spin = Math.floor(nowMs / 110) & 1;
-        for (const wx of [3, 10]) {
-          rpx(wx, 10, 3, 3, "#140c1c");
-          rpx(wx + (spin ? 1 : 0), 11, 2, 1, "#d2aa99");
-        }
-        // Tiny trailing rail spark
-        if ((Math.floor(nowMs / 90) & 1) === 0) {
-          rpx(dir > 0 ? 0 : 15, 12, 2, 1, PAL.orange);
+        for (let i = 0; i < cars.length - 1; i++) {
+          const gx = (leftEdge + i * step + 0.9) * t - camX;
+          ctx.fillStyle = "#140c1c";
+          ctx.fillRect(Math.round(gx), Math.round(cy + 8 * u), Math.max(2, Math.round(5 * u)), Math.max(2, Math.round(3 * u)));
+          ctx.fillStyle = "#8595a1";
+          ctx.fillRect(Math.round(gx), Math.round(cy + 9 * u), Math.max(2, Math.round(5 * u)), Math.max(1, Math.round(u)));
         }
         ctx.restore();
       }
+      const leadIdx = dir > 0 ? cars.length - 1 : 0;
+      cars.forEach((con, i) => {
+        const cx = (leftEdge + i * step) * t - camX;
+        const style = cartStyleFor(con.job?.w || con.job?.l || `cmd-${con.n}`);
+        drawMineCart(ctx, cx, cy, u, dir, style, { lead: i === leadIdx, moving, failed: con.state === "fail", nowMs, reducedMotion, dist: leftEdge + i * step });
+      });
     }
   }
 }
@@ -523,10 +775,7 @@ export function drawLinkedPortal(ctx, r, nowMs) {
   if (x0 + w < 0 || x0 > viewW || y0 + 2 * t < 0 || y0 > viewH) return;
   const u = t / 16;
   const shown = envs.slice(0, 6);
-  const f = (dx, dy, rw, rh, col) => {
-    ctx.fillStyle = col;
-    ctx.fillRect(Math.round(x0 + dx * u), Math.round(y0 + dy * u), Math.max(1, Math.round(rw * u)), Math.max(1, Math.round(rh * u)));
-  };
+  const f = rFn(ctx, x0, y0, u);
   ctx.save();
   // Dark iron & brass portal lintel spanning the 4-tile carpet entrance between the knight statues
   f(2, 0, 60, 10, "#140c1c");

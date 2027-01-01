@@ -108,4 +108,4 @@ def snapshot(feed, selected):
     peer = next((p for p in links if p["id"] == selected), {})
     return dict(now=t, cursor=0, demo=feed.demo, environments=menu, environment=selected,
                 units=peer.get("units", []), projects=peer.get("projects", []),
-                tools=[], totals={}, refused=[], limits=[], caravans=[])
+                tools=[], totals={}, refused=[], limits=[], caravans=[], tokens=[])

@@ -1550,6 +1550,54 @@ class Live(unittest.TestCase):
             self.assertEqual([feed.units[u]["n"]["command"] for u in "ca"], [2, 2])
             self.assertEqual((feed.state()["totals"]["command"], feed.state()["totals"]["order"]), (4, 1))
 
+    def test_tokens_burned_24h_by_provider_and_handoff(self):
+        """24h burned tokens aggregate turnTokenUsage by actual provider turn (even after handoffs) and skip old turns."""
+        self.assertEqual(self.feed.state()["tokens"], [])   # legacy fixture without started_at degrades safely
+        self.x(f"ALTER TABLE {P}provider_turns ADD COLUMN started_at TEXT")
+        self.x(f"ALTER TABLE {P}provider_threads ADD COLUMN provider_instance_id TEXT")
+        t_now = now()
+        fresh, old = iso(t_now - 3600000), iso(t_now - 30 * 3600000)
+        self.x(f"INSERT INTO {P}threads VALUES('loc','p','Local task',?,?,NULL,NULL,?,'ollama','full-access')", fresh, fresh, json.dumps({"modelSelection": {"model": "qwen3-coder"}}))
+        self.x(f"INSERT INTO {P}threads VALUES('ho','p','Handed off',?,?,NULL,NULL,?,'gemini','full-access')", fresh, fresh, json.dumps({"modelSelection": {"model": "gemini-4-neon-high"}}))
+        self.x(f"INSERT INTO {P}provider_threads(thread_id,provider_thread_id,provider_instance_id) VALUES('loc','pt-loc','ollama')")
+        self.x(f"INSERT INTO {P}provider_threads(thread_id,provider_thread_id,provider_instance_id) VALUES('ho','pt-codex','codex')")
+        self.x(f"INSERT INTO {P}provider_turns(thread_id,provider_thread_id,payload_json,started_at) VALUES('loc','pt-loc',?,?)",
+               json.dumps({"turnTokenUsage": {"inputTokens": 2000000, "cachedInputTokens": 1500000, "outputTokens": 50000}}), fresh)
+        self.x(f"INSERT INTO {P}provider_turns(thread_id,provider_thread_id,payload_json,started_at) VALUES('ho','pt-codex',?,?)",
+               json.dumps({"turnTokenUsage": {"inputTokens": 5000000, "cachedInputTokens": 4500000, "outputTokens": 100000, "models": ["gpt-5.6-luna"]}}), fresh)
+        self.x(f"INSERT INTO {P}provider_turns(thread_id,provider_thread_id,payload_json,started_at) VALUES('loc','pt-loc',?,?)",
+               json.dumps({"turnTokenUsage": {"inputTokens": 9999999, "cachedInputTokens": 0, "outputTokens": 1000}}), old)
+        feed = self.late()
+        self.assertEqual(feed.state()["tokens"], [
+            {"provider": "codex", "total": 5100000, "input": 5000000, "cached": 4500000, "output": 100000, "turns": 1},
+            {"provider": "local", "total": 2050000, "input": 2000000, "cached": 1500000, "output": 50000, "turns": 1},
+        ])
+
+    def test_local_subagents_without_child_thread_appear_as_apprentices(self):
+        """A local subagents row with child_thread_id IS NULL appears as a working apprentice and transitions cleanly."""
+        self.x(f"ALTER TABLE {P}subagents ADD COLUMN subagent_id TEXT")
+        self.x(f"ALTER TABLE {P}subagents ADD COLUMN thread_id TEXT")
+        self.x(f"ALTER TABLE {P}subagents ADD COLUMN updated_at TEXT")
+        self.x(f"ALTER TABLE {P}subagents ADD COLUMN payload_json TEXT")
+        t_now = iso(now())
+        self.x(f"INSERT INTO {P}subagents(subagent_id,thread_id,child_thread_id,status,started_at,completed_at,updated_at,payload_json) VALUES('s1','a',NULL,'running',?,NULL,?,?)",
+               t_now, t_now, json.dumps({"title": "Inspect gameplay loop", "prompt": "Audit the 5 lanes", "model": "claude-sonnet-5-6", "driver": "claudeAgent"}))
+        self.x(f"INSERT INTO {P}subagents(subagent_id,thread_id,child_thread_id,status,started_at,completed_at,updated_at,payload_json) VALUES('s-rem','a',NULL,'running',?,NULL,?,?)",
+               t_now, t_now, json.dumps({"title": "Remote task", "remoteChild": {"environmentId": "peer-1", "threadId": "r1"}}))
+        feed = self.late()
+        units = {u["id"]: u for u in feed.state()["units"]}
+        self.assertIn("sub:s1", units)
+        self.assertNotIn("sub:s-rem", units)
+        sub = units["sub:s1"]
+        self.assertEqual((sub["parent"], sub["project"], sub["status"], sub["provider"], sub["title"]), ("a", "p", "working", "claude", "Inspect gameplay loop"))
+        self.assertEqual(feed.unit("sub:s1")["asked"], "Audit the 5 lanes")
+        self.x(f"UPDATE {P}subagents SET status='completed',completed_at=?,updated_at=?,payload_json=? WHERE subagent_id='s1'",
+               t_now, t_now, json.dumps({"title": "Inspect gameplay loop", "prompt": "Audit the 5 lanes", "result": "All 5 lanes clean"}))
+        feed.db.close()
+        feed.round(True)
+        self.assertEqual(feed.units["sub:s1"]["status"], "done")
+        self.assertEqual(feed.unit("sub:s1")["said"], "All 5 lanes clean")
+
     def test_t3_is_closed_and_the_folder_read_only_until_t3_starts(self):
         self.db.execute("PRAGMA journal_mode=WAL")
         self.x("DELETE FROM scheduled_tasks")

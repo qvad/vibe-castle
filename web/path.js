@@ -5,7 +5,7 @@ import { JOB_ROOM } from "./palette.js";
 
 const TWO_HOURS = 2 * 3600 * 1000;
 
-function findPath(world, sx, sy, gx, gy, maxSteps = 0) {
+export function findPath(world, sx, sy, gx, gy, maxSteps = 0) {
   const w = world.width, h = world.height;
   const limit = maxSteps > 0 ? maxSteps : w * h;
   sx = Math.max(0, Math.min(w - 1, Math.round(sx)));
@@ -77,7 +77,7 @@ function pickSpot(spots, takenSet, from = 0) {
   return spots[off];
 }
 
-function nearestWalkable(world, x, y) {
+export function nearestWalkable(world, x, y) {
   x = Math.max(0, Math.min(world.width - 1, Math.round(x)));
   y = Math.max(0, Math.min(world.height - 1, Math.round(y)));
   if (world.isWalkable(x, y)) return { x, y };

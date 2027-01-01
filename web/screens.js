@@ -1,6 +1,6 @@
-import { BY_LABEL, INSTRUMENTS, MODE_LABEL, PROVIDER_COLOR } from "./palette.js";
+import { BY_LABEL, INSTRUMENTS, MODE_LABEL, PROVIDER_COLOR, PROVIDER_NAME } from "./palette.js";
 import { SHEET, SPRITES } from "./sprites.js";
-import { contextOf, fmtElapsed, fmtTook, fmtWhen, leftOf } from "./names.js";
+import { contextOf, fmtElapsed, fmtTokens, fmtTook, fmtWhen, leftOf } from "./names.js";
 import { healthView } from "./health.js";
 import { renderHelpScreen } from "./help.js";
 import { scale, tv } from "./tv.js";
@@ -528,6 +528,29 @@ export class Screens {
           el("span", `h-bar c-${color}`, bar(pct / 100)),
           el("span", `h-lim-pct c-${color}`, `${pct}% left`),
           el("span", "h-lim-reset c-gray", meta.join(" · ")),
+        );
+        body.append(r);
+      }
+    }
+
+    body.append(el("div", "sec-title h-sec-ai", "TOKENS BURNED (24H)"));
+    if (!this.sim.tokens.length) {
+      body.append(el("div", "c-gray", "None recorded"));
+    } else {
+      const maxTotal = Math.max(1, ...this.sim.tokens.map(t => t.total || 0));
+      for (const tok of this.sim.tokens) {
+        const col = PROVIDER_COLOR[tok.provider] || "gray";
+        const name = PROVIDER_NAME[tok.provider] || tok.provider || "Other";
+        const total = tok.total || 0;
+        const cachePct = tok.input > 0 ? Math.min(100, Math.round((tok.cached || 0) * 100 / tok.input)) : null;
+        const outTxt = tok.output > 0 ? `${tok.output < 1000 ? tok.output : fmtTokens(tok.output)} out` : "";
+        const meta = [outTxt, cachePct != null ? `${cachePct}% cached` : "", tok.turns ? `${tok.turns} ${tok.turns === 1 ? "turn" : "turns"}` : ""].filter(Boolean);
+        const r = el("div", "h-tok-row");
+        r.append(
+          el("span", `h-lim-name c-${col}`, name),
+          el("span", `h-bar c-${col}`, bar(total / maxTotal)),
+          el("span", "h-lim-pct c-white", total < 1000 ? String(total) : fmtTokens(total)),
+          el("span", "h-tok-meta c-gray", meta.join(" · ")),
         );
         body.append(r);
       }

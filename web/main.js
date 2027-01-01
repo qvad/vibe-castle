@@ -28,6 +28,7 @@ sim.onCue = (...what) => sound.cue(...what);
 let hasInitialFit = false;
 let lastFrameMs = 0;
 let lastDrawTs = 0;
+let lastOvTs = 0;
 let lastUpdateTs = performance.now();
 let consolePollTimer = null;
 let opening = 0;
@@ -344,18 +345,22 @@ window.addEventListener("resize", () => { renderer.resize(); if (!calm.on) ui.re
 function loop(ts) {
   requestAnimationFrame(loop);
   if (document.hidden) { lastUpdateTs = ts; return; }
-  if (ts - lastDrawTs < 33) return;
+  if (ts - lastDrawTs < (tv ? 30 : 15)) return;
   const dtSec = Math.min(0.12, Math.max(0, (ts - lastUpdateTs) / 1000));
   lastUpdateTs = ts; lastDrawTs = ts;
 
   const t0 = performance.now();
+  const prevVer = world.version;
   sim.update(dtSec);
   numbers.sync(sim);
   calm.update(dtSec);
   if (!screens.active) {
     renderer.render(ts);
     if (!calm.on) {
-      renderer.renderOverview(overview, ts);
+      if (!lastOvTs || (world.version === prevVer && ts - lastOvTs >= 250)) {
+        lastOvTs = ts;
+        renderer.renderOverview(overview, ts);
+      }
       card.refresh(ts);
     }
   }

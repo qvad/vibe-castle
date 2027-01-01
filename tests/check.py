@@ -1261,6 +1261,8 @@ def health(g):
         g.feed.limits = [{"name": name, "left": 95.0 - 7 * n, "resets": now() + (n - 1) * 3600000, "at": now()} for n, name in enumerate(names)]
     page.keyboard.press("e"); rows = until(lambda: (r := [flat(x) for x in texts(page, ".h-lim-row")])[11:] and r, 4) or []
     check(len(rows) == 12 and all(name.lower() in row and f"{95 - 7 * n}% left" in row for n, (name, row) in enumerate(zip(names, rows))), "e lists the limits of all AI providers", rows[:3])
+    tok_rows = [flat(x) for x in texts(page, ".h-tok-row")]
+    check(any("local" in r and "62.4m" in r for r in tok_rows) and any("codex" in r and "148.2m" in r for r in tok_rows), "e lists 24h burned tokens including local", tok_rows[:4])
     check(["resets in" in row for row in rows] == [False, False] + [True] * 10, "a limit that has been reset meanwhile says no time", rows[:3])
     g.computer(reading([gpu("a", "nvidia", "RTX PRO 6000 Blackwell Max-Q Workstation Edition", load=100, used=90 * GiB, total=96 * GiB, temp=101, watts=300)])); cut = []
     for p, w in [*zip(pages, [w for w, _ in sizes]), (phone, 390)]:
@@ -1795,24 +1797,81 @@ def rooms(g):
     }"""):
         check(ok, name)
     for name, ok in page.evaluate("""async () => {
-      const [{ World }, { Simulation }, { setPath }, { census, wording }, { ROOMS, WORKSHOPS, describeTarget, pickHoverTarget }, { SPRITES }, { Builders }] =
-        await Promise.all(['world', 'sim', 'path', 'signs', 'explain', 'sprites', 'builders'].map(m => import(`/${m}.js`)));
+      const [{ World }, { Simulation }, { setPath }, { census, wording }, { ROOMS, WORKSHOPS, describeTarget, pickHoverTarget }, { SPRITES }, { Builders }, { cartStyleFor, rollTrain, TOOL_CART_CACHE }, rv] =
+        await Promise.all(['world', 'sim', 'path', 'signs', 'explain', 'sprites', 'builders', 'hall_fx', 'room_variety'].map(m => import(`/${m}.js`)));
       const world = new World(), sim = new Simulation(world), state = await (await fetch('/api/state')).json();
       state.units.forEach((u, n) => { if (u.status === 'done' && n % 2) Object.assign(u, { status: 'working', job: null }); });
       sim.applyState(state, true);
       const builders = new Builders();
       builders.sync(world, sim, 1000, false);
       const initialBuilds = builders.active.size;
+      const idleHomeOk = builders.masons.length === 4
+        && builders.masons.every(m => m.state === 'idle' && ['dormitory', 'infirmary'].includes(world.getRoom(Math.round(m.x), Math.round(m.y))?.kind));
+      const unitsBefore = sim.activeUnits.size;
       const firstId = world.projectOrder[0], firstInfo = world.projectInfo.get(firstId);
       world.syncHallMetrics(new Map([[firstId, { seed: (firstInfo.seed || firstId) + '::reforged-workspace', context: 240000, lines: 1100 }]]));
       builders.sync(world, sim, 2000, false);
-      const reforgeBuilds = builders.active.has(firstId) && builders.active.get(firstId).workers.length === 4;
+      const job = builders.active.get(firstId);
+      const walkStepsOk = builders.masons.every(m => m.state === 'outbound' && m.path.length > 5 && m.path.every(p => world.isWalkable(p.x, p.y)));
+      builders.update(world, 2000 + job.dur + 100, sim, false);
+      const returnStarted = builders.active.size === 0 && builders.masons.every(m => m.state === 'return' && m.path.length > 5 && m.path.every(p => world.isWalkable(p.x, p.y)));
+      builders.update(world, 2000 + job.dur + 12000, sim, false);
+      const returnedHome = builders.masons.every(m => m.state === 'idle' && ['dormitory', 'infirmary'].includes(world.getRoom(Math.round(m.x), Math.round(m.y))?.kind));
+      const reforgeBuilds = Boolean(job) && job.workers.length === 4 && job.workDur >= 7500 && idleHomeOk && walkStepsOk && returnStarted && returnedHome && sim.activeUnits.size === unitsBefore;
       const compUnit = [...sim.liveUnits.values()].find(u => u.status === 'working' && u.ctx && u.ctx[0] >= 30000);
       if (compUnit) sim.applyContext({ [compUnit.id]: [Math.floor(compUnit.ctx[0] * 0.4), compUnit.ctx[1], compUnit.ctx[2]] });
       const compacted = Boolean(compUnit) && sim.compactions.length === 1 && sim.liveLog.some(l => l.text.includes('binds its scrolls'));
       const portalTarget = pickHoverTarget(world, sim, 41, 14);
       const portalCard = describeTarget(world, sim, portalTarget);
       const portalOk = portalTarget?.type === 'portal' && portalCard?.title === 'LINKED ENVIRONMENTS' && portalCard.lines.some(l => l.text.includes('Studio'));
+      const noStaticCart = !world.decor.some(d => d.spr === 'cart');
+      const tools = ['git', 'npm', 'pytest', 'rg', 'curl', 'python3'];
+      const styles = tools.map(t => cartStyleFor(t));
+      // Step train smoothly at 33 ms intervals across speed/range changes and idle stop (must brake in place, never teleport)
+      let prevX = rollTrain('test-train', 30, 22, 36, 2.65, 1000).x, maxJump = 0, stoppedX = null;
+      for (let step = 1; step <= 60; step++) {
+        const hi = step < 20 ? 36 : 34, lo = 22;
+        const spd = step < 15 ? 2.65 : step < 30 ? 3.75 : 0;
+        const st = rollTrain('test-train', 30, lo, hi, spd, 1000 + step * 33);
+        maxJump = Math.max(maxJump, Math.abs(st.x - prevX));
+        prevX = st.x;
+        if (step === 60) stoppedX = st.x;
+      }
+      const stayedParked = stoppedX !== null && Math.abs(stoppedX - 30) > 0.5 && rollTrain('test-train', 30, 22, 34, 0, 1000 + 70 * 33).x === stoppedX;
+      const cartCacheOk = noStaticCart && maxJump < 0.16 && stayedParked
+        && styles.every((s, i) => cartStyleFor(tools[i]) === s && TOOL_CART_CACHE.has(s.tool))
+        && new Set(styles.map(s => s.kind)).size === 6 && new Set(styles.map(s => s.cargo)).size >= 4;
+      const catalogs = [rv.TREE_STYLES, rv.GLOBE_STYLES, rv.BOOK_STYLES, rv.ACCENT_STYLES, rv.BED_STYLES, rv.DESK_STYLES, rv.BELL_STYLES, rv.FIRE_STYLES, rv.MACHINE_STYLES, rv.LAMP_STYLES, rv.WALL_ART_STYLES, rv.RACK_STYLES, rv.ANVIL_STYLES];
+      const catalogSizesOk = catalogs.every(arr => arr.length >= 12 && arr.length <= 20 && new Set(arr.map(x => x.id)).size === arr.length);
+      await rv.fireSheetReady();
+      const sampled = Array.from({ length: 240 }, (_, i) => rv.roomStyleFor(`thread-${i}@branch-${i % 13}`));
+      // Verify every single variant renders a visually distinct pixel pattern (not just unique IDs)
+      const hashPx = (w, h, drawFn) => {
+        const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+        const c = cv.getContext('2d'); drawFn(c);
+        const d = c.getImageData(0, 0, w, h).data;
+        let hval = 2166136261 >>> 0;
+        for (let i = 0; i < d.length; i += 4) hval = Math.imul(hval ^ ((d[i] << 16) | (d[i + 1] << 8) | d[i + 2] ^ (d[i + 3] << 24)), 16777619) >>> 0;
+        return hval;
+      };
+      const distinctRender = [
+        [rv.TREE_STYLES, (c, s) => rv.drawGardenVariety(c, 0, 0, 1, s, 2, 0, true, 1), 48, 48],
+        [rv.GLOBE_STYLES, (c, s) => rv.drawGlobeVariety(c, 0, 0, 1, s, 0, true, true), 16, 34],
+        [rv.BOOK_STYLES, (c, s) => rv.drawBookcaseVariety(c, 0, 0, 1, s, 0, true, true, 1), 32, 34],
+        [rv.ACCENT_STYLES, (c, s) => rv.drawAccentVariety(c, 0, 0, 1, s, 0, true, true), 16, 32],
+        [rv.BED_STYLES, (c, s) => rv.drawBedVariety(c, 0, 0, 1, s, 0, true, true), 48, 32],
+        [rv.DESK_STYLES, (c, s) => rv.drawDeskCurio(c, 0, 0, 1, s, 0, true, true), 16, 16],
+        [rv.BELL_STYLES, (c, s) => rv.drawBellVariety(c, 0, 0, 1, s, 0, true), 48, 34],
+        [rv.FIRE_STYLES, (c, s) => rv.drawFireVariety(c, 0, 0, 1, s, true, 'hearth', 0, true, true), 64, 34],
+        [rv.MACHINE_STYLES, (c, s) => rv.drawMachineVariety(c, 0, 0, 1, s, true, 0, true, true), 48, 34],
+        [rv.LAMP_STYLES, (c, s) => rv.drawLampVariety(c, 0, 0, 1, s, 0, true, true), 16, 32],
+        [rv.WALL_ART_STYLES, (c, s) => rv.drawWallArtVariety(c, 0, 0, 1, s, 0, true, true), 48, 32],
+        [rv.RACK_STYLES, (c, s) => rv.drawRackVariety(c, 0, 0, 1, s, 4, 0, true, true), 48, 34],
+        [rv.ANVIL_STYLES, (c, s) => rv.drawAnvilVariety(c, 0, 0, 1, s, 0, true, true), 16, 16],
+      ].every(([arr, fn, w, h]) => new Set(arr.map(s => hashPx(w, h, c => fn(c, s)))).size === arr.length);
+      const varietyOk = catalogSizesOk && distinctRender
+        && sampled.every((s, i) => rv.roomStyleFor(`thread-${i}@branch-${i % 13}`) === s && rv.ROOM_VARIETY_CACHE.has(`thread-${i}@branch-${i % 13}`))
+        && ['tree', 'globe', 'books', 'accent', 'bed', 'desk', 'bell', 'fire', 'machine', 'lamp', 'wallArt', 'rack', 'anvil'].every(k => new Set(sampled.map(s => s[k].id)).size >= 11);
       const halls = [...world.halls.values()], floors = id => world.floors.filter(a => a.hall === id), indoors = WORKSHOPS.filter(k => k !== 'mine');
       for (const h of halls) for (let n = 0; n < 40; n++) world.terminals.claim(h.id, `${h.id}-${n}`, h.id);   // every mine is dug as far as it goes
       const plan = h => floors(h.id).map(a => [a.kind, h.bounds.x < 42 ? a.x : 84 - a.x - a.w, a.y - h.bounds.y, a.w, a.h, a.edge, a.ink].join()).join('|');
@@ -1826,6 +1885,8 @@ def rooms(g):
       return Object.entries({
         "halls get distinct lawful feng-shui layouts and builders reforge on workspace change": halls.length > 3 && new Set(halls.map(plan)).size > 1 && initialBuilds === 0 && reforgeBuilds,
         "context compaction triggers scroll-binding ritual and Great Hall portal describes linked machines": compacted && portalOk,
+        "mine rail has no duplicate static cart and tool cart styles are unique and cached": cartCacheOk,
+        "room elements have 12-16 deterministic cached options across all 13 hall elements": varietyOk,
         "every workshop has a floor and a bright edge of its own": kinds.length === indoors.length && indoors.every(k => kinds.includes(k)) && new Set(looks).size === kinds.length && looks.every(l => SPRITES[l]),
         "every place at work can be reached from the door, also in a mine dug to its end": spots.length > halls.length * 50 && !lost.length,
         "the first three at work stand on the floor of their workshop": first.length > halls.length * 14 && inside.length === first.length,

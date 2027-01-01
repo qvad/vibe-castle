@@ -73,6 +73,7 @@ export class RockPainter {
   constructor() {
     this.canvas = document.createElement("canvas");
     this.ctx = this.canvas.getContext("2d");
+    this._mineSig = "";
   }
 
   /** The picture of all mines, sixteen pixels for each tile, from the row SURFACE_ROWS on. */
@@ -80,8 +81,19 @@ export class RockPainter {
     patterns ||= { cap: stones(16, 20, 11), front: stones(20, 28, 23) };
     const { whole, boxes } = world.news(this);
     if (whole) {
+      let sig = `${world.width}x${world.height}`;
+      for (const h of world.halls.values()) {
+        sig += `|${h.id}:${h.side}:${h.bounds.y}:${h.theme.ore}:`;
+        for (const d of h.dug) sig += `${d.x},${d.y},${d.w},${d.h};`;
+      }
+      if (sig === this._mineSig && this.canvas.width === world.width * PX && this.canvas.height === (world.height - SURFACE_ROWS) * PX) {
+        return this.canvas;
+      }
+      this._mineSig = sig;
       this.canvas.width = world.width * PX;
       this.canvas.height = (world.height - SURFACE_ROWS) * PX;
+    } else if (boxes.length) {
+      this._mineSig = "";
     }
     for (const { x, y, w, h } of boxes) {
       for (const { dug } of world.halls.values()) for (const m of dug) {   // each part with the rock around it

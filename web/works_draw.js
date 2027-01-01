@@ -122,6 +122,8 @@ function visible({ tile, camX, camY, viewW }) {
   return 83 * tile > camX && 45 * tile < camX + viewW && 10 * tile > camY;
 }
 
+const BOARD_CACHE = new Map();
+
 // Leave room for a hook at either end, including at the smallest zoom.
 // A part of a board is [text, colour], or [glyph, colour, sprite] for a picture.
 export function drawBoard(ctx, drawer, r, x, y, span, parts) {
@@ -129,40 +131,89 @@ export function drawBoard(ctx, drawer, r, x, y, span, parts) {
   const u = Math.floor(t / 16), fs = t >= 32 ? 32 : 16;
   const cx = x * t - camX, top = y * t - camY + Math.floor((t - fs) / 2);
   if (cx + span * t / 2 < 0 || cx - span * t / 2 > viewW || top + fs < 0) return;
+
+  // Cache steady-state boards (t >= 16, <=2 parts, sprites & pixel font loaded) as tiny bitmaps -> 1 drawImage instead of ~15 calls/sign
+  const fontReady = typeof document === "undefined" || !document.fonts || document.fonts.status === "loaded";
+  const cacheable = u > 0 && drawer.ready && fontReady && parts.length <= 2 && typeof document !== "undefined";
+  const beam = y === 6 ? 1 : 0;
+  let key = "";
+  if (cacheable) {
+    key = `${t}|${span}|${beam}|${u ? 0 : viewW}`;
+    for (const p of parts) key += `|${p[0]}:${p[1]}:${p[2] || ""}`;
+    const hit = BOARD_CACHE.get(key);
+    if (hit) {
+      ctx.drawImage(hit.canvas, Math.round(cx - hit.w / 2) - hit.padX, top - hit.padY);
+      return;
+    }
+  }
+
+  const paintInto = (target, left, py) => {
+    target.font = fs + "px Fort, monospace";
+    target.textBaseline = "middle";
+    target.textAlign = "left";
+    const max = u ? span * t - 12 * u : viewW;   // seen from far away, a board is as wide as its words
+    const width = (s, picture) => picture ? fs : target.measureText(s).width;
+    let drawParts = parts;
+    let text = drawParts.map(([s]) => s).join("");
+    if (width(text) > max && !drawParts.some(p => p[2])) {
+      while (text.length && width(text + "…") > max) text = text.slice(0, -1);
+      drawParts = [[text + "…", drawParts[0][1]]];
+    }
+    const tw = Math.round(drawParts.reduce((sum, [s, , picture]) => sum + width(s, picture), 0)), w = tw + 12 * u;
+    const lx = left === null ? Math.round(cx - w / 2) : left;
+    if (beam && w > 9 * t) {
+      target.fillStyle = "#140c1c"; target.fillRect(lx - 2 * u, py - 2 * u, w + 4 * u, 5 * u);
+      target.fillStyle = "#854c30"; target.fillRect(lx - u, py - u, w + 2 * u, 2 * u);
+    }
+    target.fillStyle = "#140c1c"; target.fillRect(lx, py, w, fs);
+    target.fillStyle = "#854c30";
+    for (const sy of [py, py + fs - u]) target.fillRect(lx + u, sy, w - 2 * u, u);
+    for (const sx of [lx + u, lx + w - 4 * u]) {
+      target.fillRect(sx, py, 3 * u, fs);
+      target.fillStyle = "#140c1c"; target.fillRect(sx, py - 2 * u, 3 * u, 6 * u);
+      target.fillStyle = "#8595a1"; target.fillRect(sx + u, py - u, u, 4 * u);
+      target.fillStyle = "#d2aa99"; target.fillRect(sx + u, py + fs - 4 * u, u, u);
+      target.fillStyle = "#854c30";
+    }
+    let sx = lx + 6 * u;
+    for (const [s, col, picture] of drawParts) {
+      target.fillStyle = PAL[col];
+      if (picture) drawer.big(target, picture, 0, sx, py, fs / 16);
+      else target.fillText(s, sx, py + fs / 2 + fs / 16);
+      sx += width(s, picture);
+    }
+    return w;
+  };
+
+  if (cacheable) {
+    // Measure first using ctx so cached canvas has exact dimensions
+    ctx.save();
+    ctx.font = fs + "px Fort, monospace";
+    const max = u ? span * t - 12 * u : viewW;
+    const width = (s, picture) => picture ? fs : ctx.measureText(s).width;
+    let drawParts = parts;
+    let text = drawParts.map(([s]) => s).join("");
+    if (width(text) > max && !drawParts.some(p => p[2])) {
+      while (text.length && width(text + "…") > max) text = text.slice(0, -1);
+      drawParts = [[text + "…", drawParts[0][1]]];
+    }
+    const tw = Math.round(drawParts.reduce((sum, [s, , picture]) => sum + width(s, picture), 0)), w = tw + 12 * u;
+    ctx.restore();
+    const padX = 2 * u, padY = 2 * u;
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, w + padX * 2);
+    c.height = Math.max(1, fs + padY);
+    const bctx = c.getContext("2d");
+    bctx.imageSmoothingEnabled = false;
+    paintInto(bctx, padX, padY);
+    if (BOARD_CACHE.size >= 128) BOARD_CACHE.clear();
+    BOARD_CACHE.set(key, { canvas: c, w, padX, padY });
+    ctx.drawImage(c, Math.round(cx - w / 2) - padX, top - padY);
+    return;
+  }
+
   ctx.save();
-  ctx.font = fs + "px Fort, monospace";
-  ctx.textBaseline = "middle";
-  ctx.textAlign = "left";
-  const max = u ? span * t - 12 * u : viewW;   // seen from far away, a board is as wide as its words
-  const width = (s, picture) => picture ? fs : ctx.measureText(s).width;
-  let text = parts.map(([s]) => s).join("");
-  if (width(text) > max && !parts.some(p => p[2])) {
-    while (text.length && width(text + "…") > max) text = text.slice(0, -1);
-    parts = [[text + "…", parts[0][1]]];
-  }
-  const tw = Math.round(parts.reduce((sum, [s, , picture]) => sum + width(s, picture), 0)), w = tw + 12 * u;
-  const left = Math.round(cx - w / 2);
-  if (y === 6 && w > 9 * t) {
-    ctx.fillStyle = "#140c1c"; ctx.fillRect(left - 2 * u, top - 2 * u, w + 4 * u, 5 * u);
-    ctx.fillStyle = "#854c30"; ctx.fillRect(left - u, top - u, w + 2 * u, 2 * u);
-  }
-  ctx.fillStyle = "#140c1c"; ctx.fillRect(left, top, w, fs);
-  ctx.fillStyle = "#854c30";
-  for (const sy of [top, top + fs - u]) ctx.fillRect(left + u, sy, w - 2 * u, u);
-  for (const sx of [left + u, left + w - 4 * u]) {
-    ctx.fillRect(sx, top, 3 * u, fs);
-    ctx.fillStyle = "#140c1c"; ctx.fillRect(sx, top - 2 * u, 3 * u, 6 * u);
-    ctx.fillStyle = "#8595a1"; ctx.fillRect(sx + u, top - u, u, 4 * u);
-    ctx.fillStyle = "#d2aa99"; ctx.fillRect(sx + u, top + fs - 4 * u, u, u);
-    ctx.fillStyle = "#854c30";
-  }
-  let sx = left + 6 * u;
-  for (const [s, col, picture] of parts) {
-    ctx.fillStyle = PAL[col];
-    if (picture) drawer.big(ctx, picture, 0, sx, top, fs / 16);
-    else ctx.fillText(s, sx, top + fs / 2 + fs / 16);
-    sx += width(s, picture);
-  }
+  paintInto(ctx, null, top);
   ctx.restore();
 }
 

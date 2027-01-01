@@ -9,7 +9,13 @@ import { furnish, lay, HALL, PIECES } from "./plans.js";
 import { World } from "./world.js";
 import { drawAprons, drawWall, joinWalls } from "./walls.js";
 import { forgeName } from "./forge_name.js";
+import { stitchCrest } from "./hall_fx.js";
 import { drawBoard } from "./works_draw.js";
+import {
+  REPLACED_HALL_SPRITES,
+  drawBedVariety, drawBellVariety, drawDeskCurio, drawGardenVariety,
+  drawHallPieces, drawRackVariety, drawWallArtVariety, fireSheetReady, roomStyleFor,
+} from "./room_variety.js";
 
 const T = 32, U = T / 16, BOX = { x: 1, y: SURFACE_ROWS, w: HALL.w, h: HALL.h };
 const W = BOX.w * T, H = BOX.h * T, HEAD = 44;
@@ -20,19 +26,8 @@ const canvas = () => Object.assign(document.createElement("canvas"), { width: W,
 // already has dimensions so its first cached floor and wall tiles are painted.
 const sheet = new Image();
 sheet.src = "./gfx/sprites.png";
-await Promise.all([sheet.decode(), document.fonts.load("32px Fort")]);
+await Promise.all([sheet.decode(), fireSheetReady(), document.fonts.load("32px Fort")]);
 const drawer = new TileDrawer(sheet);
-
-// The same mirrored stitch appears on the shield and the carpet.
-function stitch(ctx, seed, cx, top, color) {
-  ctx.fillStyle = color;
-  for (let row = 0; row < 7; row++) {
-    const bits = seed >>> (row * 4) & 15;
-    for (let dx = -3; dx <= 3; dx++) {
-      if ((bits || 1) & (1 << Math.abs(dx))) ctx.fillRect(cx + dx, top + row, 1, 1);
-    }
-  }
-}
 
 export function shield(ctx, { seed, element }) {
   ctx.clearRect(0, 0, 17, 20);
@@ -50,7 +45,7 @@ export function shield(ctx, { seed, element }) {
       ctx.fillRect(inset + 2, row, 13 - 2 * inset, 1);
     }
   }
-  stitch(ctx, seed, 8, 5, "#241827");
+  stitchCrest(ctx, seed, 8, 5, "#241827", 1);
 }
 
 function stand(ctx, d, frame) {
@@ -103,7 +98,7 @@ function backdrop(world, plan) {
     const cx = x(c) * 16 + 7, cy = y(HALL.lane) * 16 + 4;
     ctx.fillStyle = "#251724";
     ctx.fillRect(cx - 4, cy, 9, 8);
-    stitch(ctx, plan.seed, cx, cy, "#ffdb88");
+    stitchCrest(ctx, plan.seed, cx, cy, "#ffdb88", 1);
   }
   ctx.restore();
   tiles((a, b) => { if (world.ring[world.idx(a, b)]) drawWall(ctx, drawer, world, a, b, T, floor); });
@@ -152,34 +147,50 @@ export function build(state) {
   };
 }
 
-export function paint({ plan, base, pieces, light, picture }, now) {
+export function paint({ name, plan, base, pieces, light, picture }, now) {
   const ctx = picture.getContext("2d"), { fire, crates } = plan.size;
+  const style = roomStyleFor(name);
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(base, 0, 0);
   ctx.save();
   ctx.translate(-BOX.x * T, -BOX.y * T);
+  const overLate = [];
   for (const d of pieces) {
-    if (d.spr === "desk_long" && plan.crew.workers) continue; // drawn in front of the scribe
-    const flicker = (Math.floor(now / 240) + Math.round(d.x)) & 1;
-    const banked = d.spr === "forge" && (fire === "cold" || fire === "embers");
-    const running = d.live && (d.spr !== "machine" || plan.crew.workers >= 3);
-    stand(ctx, d, banked ? 2 : running ? flicker : 0);
-    if (banked && fire === "embers") {
-      // Glowing coals inside the mouth of the unlit forge.
-      for (let i = 0; i < 7; i++) {
-        ctx.fillStyle = [PAL.orange, PAL.red, PAL.yellow][(i + flicker) % 3];
-        ctx.fillRect(d.x * T + (17 + 2 * i) * U, d.y * T + (28 - (i % 3)) * U, 2 * U, 2 * U);
-      }
+    if (REPLACED_HALL_SPRITES.has(d.spr)) continue;
+    if (d.spr === "desk_long") {
+      if (!plan.crew.workers) overLate.push(d); // drawn after wall art; active scribe draws desk_long inside drawCrew
+      continue;
     }
+    if (d.spr === "stair_lamp") { overLate.push(d); continue; }
+    const flicker = (Math.floor(now / 240) + Math.round(d.x)) & 1;
+    stand(ctx, d, d.live ? flicker : 0);
   }
+  // Deterministic room-element variety & animations matching the live castle
+  drawGardenVariety(ctx, x(plan.at.garden) * T, y(7) * T, U, style.tree, 2, now, false, style.seed);
+  drawBedVariety(ctx, x(plan.at.bed) * T, y(7) * T, U, style.bed, now, false, true);
+  drawBellVariety(ctx, x(plan.at.bell) * T, (y(7) - 2 / 16) * T, U, style.bell, now, false);
+  drawWallArtVariety(ctx, x(plan.desk) * T, y(1) * T, U, style.wallArt, now, false, true);
+  drawHallPieces(
+    ctx,
+    plan.pieces,
+    (c, _w, r, dy) => [x(c) * T, (y(r) + dy) * T],
+    style,
+    { fireState: fire, nowMs: now, reducedMotion: false, lit: true, machineRunning: plan.crew.workers >= 3, flip: false, u: U },
+  );
   for (let k = 0; k < crates; k++) {
     const dx = [3, 18, 33][k % 3], dy = [24, 14, 4][Math.floor(k / 3)] - 2;
     drawer.big(ctx, `block${k % 5}`, 0, x(plan.rackAt) * T + dx * U, y(7) * T + dy * U, U);
+  }
+  drawRackVariety(ctx, x(plan.rackAt) * T, (y(7) - 2 / 16) * T, U, style.rack, crates, now, false, true);
+  for (const d of overLate) {
+    const flicker = (Math.floor(now / 240) + Math.round(d.x)) & 1;
+    stand(ctx, d, d.live ? flicker : 0);
   }
   ctx.save();
   ctx.translate(x(0) * T, y(0) * T);
   drawCrew(ctx, drawer, plan, now, U);
   ctx.restore();
+  drawDeskCurio(ctx, x(plan.desk) * T, (y(3) - 6 / 16) * T, U, style.desk, now, false, true);
   ctx.drawImage(light, BOX.x * 8, 0, BOX.w * 8, BOX.h * 8, BOX.x * T, BOX.y * T, W, H);
   ctx.restore();
   return picture;

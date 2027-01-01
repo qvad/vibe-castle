@@ -2,7 +2,7 @@
 // When they do not suffice, the gallery is dug on beside the hall, and then further ones above it.
 import { G } from "./palette.js";
 import { hashStr, mulberry32 } from "./names.js";
-import { HALL, furnish } from "./plans.js";
+import { HALL, furnish, glyphOf } from "./plans.js";
 
 const BELOW = 13;   // the row of the gallery below the hall, where the dwarves stand
 
@@ -64,10 +64,11 @@ function digPart(world, hall, n) {
     if (stand !== BELOW) continue;
     earth(c, stand + 1);
     furnish(world, "rail", X(c), Y(stand + 1));
-    if (c > from + 1 && c < to) hall.rooms.mine.push({ x: X(c), y: Y(stand + 1) });
+    if (c > from + 1 && c < to && !(n === 0 && c === 8)) hall.rooms.mine.push({ x: X(c), y: Y(stand + 1) });
   }
   if (n === 0) {
-    furnish(world, "cart", X(8), Y(stand + 1));
+    hall.cartHome = X(8);
+    world.setTile(X(8), Y(stand + 1), glyphOf("û"), "gray", { walk: false });
     furnish(world, "mine_heap", X(16), Y(stand + 1));
   }
   if (ladder) for (const r of [stand + 1, stand + 2]) {

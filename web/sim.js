@@ -23,7 +23,7 @@ export class Simulation {
     this.connected = true;
     this.unread = false;
 
-    this.liveUnits = new Map(); this.liveProjects = []; this.limits = []; this.caravans = [];
+    this.liveUnits = new Map(); this.liveProjects = []; this.limits = []; this.caravans = []; this.tokens = [];
     this.totals = {}; this.tools = []; this.refused = []; this.blocksToday = 0;
     this.machine = undefined;   // the last reading of the computer; null: it cannot be read now; undefined: nobody told of a computer
     this.liveLog = []; this.replayLog = []; this.particles = []; this.flashes = []; this.stones = [];
@@ -164,6 +164,7 @@ export class Simulation {
       this.environments.find(e => e.id === data.environment) || { name: "Link removed", status: "missing" };
     this.liveProjects = data.projects || [];
     this.caravans = data.caravans || [];
+    this.tokens = Array.isArray(data.tokens) ? data.tokens : [];
     this.totals = data.totals || {};
     this.tools = Array.isArray(data.tools) ? data.tools : [];
     this.refused = data.refused || [];

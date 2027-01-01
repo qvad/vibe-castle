@@ -120,7 +120,7 @@ export function drawLimits(world) {
       world.setTile(kx, ky, i < full ? G.BARREL : G.MIDDOT, i < full ? color : "dgray", { walk: false });
     }
     world.places.push({ id: "racks", x, y: 14, w: 5, h: 2 });
-    world.rackSigns.push({ limit: lim, who: providerOf(lim), cx: x + 2.5, x: x - 1.75, y: 16, w: 8.5 });
+    world.rackSigns.push({ limit: lim, who: providerOf(lim), cx: x + 2.5, x: x - 1, y: 16, w: 7 });
   });
   world.touch(22, 13, 40, 4);
 }

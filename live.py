@@ -257,7 +257,7 @@ class LiveFeed(Feed):
     def __init__(self, path):
         super().__init__(False)
         self.path, self.home, self.cache = path, Path(path).parent, OrderedDict()
-        self.web, self.waiting, self.asked = "", {}, {}
+        self.web, self.waiting, self.asked, self.synthetic = "", {}, {}, {}
         self.db = self.connect()
         try:
             self.load()
@@ -273,6 +273,9 @@ class LiveFeed(Feed):
         self.slow = 0
         self.tables = {r[0] for r in self.q("SELECT name FROM sqlite_master WHERE type='table'")}
         self.has_tasks = "payload_json" in {r[1] for r in self.q("PRAGMA table_xinfo({P}provider_threads)")}
+        self.has_pt_provider = "provider_instance_id" in {r[1] for r in self.q("PRAGMA table_xinfo({P}provider_threads)")}
+        self.has_turn_times = {"started_at", "payload_json"} <= {r[1] for r in self.q("PRAGMA table_xinfo({P}provider_turns)")}
+        self.has_subagent_rows = {"subagent_id", "thread_id", "child_thread_id", "status", "started_at", "completed_at", "updated_at", "payload_json"} <= {r[1] for r in self.q("PRAGMA table_xinfo({P}subagents)")}
         self.has_plans = f"{self.P}plans" in self.tables and {"thread_id", "status", "payload_json"} <= {r[1] for r in self.q("PRAGMA table_xinfo({P}plans)")}
         self.has_transfers = f"{self.P}context_transfers" in self.tables and {"source_thread_id", "target_thread_id", "type", "source_provider", "target_provider", "updated_at"} <= {r[1] for r in self.q("PRAGMA table_xinfo({P}context_transfers)")}
         self.active_provider = "t.active_provider_thread_id" if "active_provider_thread_id" in {r[1] for r in self.q("PRAGMA table_xinfo({P}threads)")} else "json_extract(t.payload_json,'$.activeProviderThreadId')"
@@ -631,16 +634,109 @@ class LiveFeed(Feed):
             else:
                 continue
             self.look(r[0], first)
-        alive = {tid for tid, in self.q(f"SELECT thread_id FROM {{P}}threads WHERE {self.ALIVE} AND thread_id IN ({','.join('?' * len(self.units))})", *self.units)}
-        idle = sorted((u for u in self.units.values() if u["status"] not in ("working", "waiting", "queued")), key=lambda u: -u["since"])
+        thread_ids = [i for i in self.units if i not in self.synthetic]
+        alive = {tid for tid, in self.q(f"SELECT thread_id FROM {{P}}threads WHERE {self.ALIVE} AND thread_id IN ({','.join('?' * len(thread_ids))})", *thread_ids)} if thread_ids else set()
+        idle = sorted((u for i, u in self.units.items() if i not in self.synthetic and u["status"] not in ("working", "waiting", "queued")), key=lambda u: -u["since"])
         old = {u["id"] for n, u in enumerate(idle) if n >= MAX_IDLE or u["since"] < now() - IDLE_HOURS * 3600000}
-        for uid in [i for i in self.units if i in old or i not in alive]:   # a thread that was put away leaves at once
+        for uid in [i for i in thread_ids if i in old or i not in alive]:   # a thread that was put away leaves at once
             self.asked.pop(uid, None)
             self.waiting.pop(uid, None)
             self.emit(now(), uid, "leave", "leave", l=self.units.pop(uid)["title"])
+        self.refresh_subagents(first)
         refused = {b["u"] for b in self.recent}
         kept = {tid for tid, in self.q(f"SELECT thread_id FROM {{P}}threads WHERE deleted_at IS NULL AND thread_id IN ({','.join('?' * len(refused))})", *refused)}
         self.recent = [b for b in self.recent if b["u"] in kept]   # what you delete in T3 leaves this list too
+
+    def sync_synthetic_unit(self, uid, row, meta=None, job=None, first=False):
+        """Create or update a synthetic subagent apprentice unit and reconcile its live job."""
+        self.synthetic[uid] = meta or {}
+        if uid not in self.units:
+            self.units[uid] = row
+            if not first:
+                self.emit(now(), uid, "arrive", "arrive", l=row["title"], unit=dict(row))
+        else:
+            u = self.units[uid]
+            for k in ("parent", "project", "title", "provider", "model", "effort", "branch", "link", "mode"):
+                if k in row:
+                    u[k] = row[k]
+            if row.get("n"):
+                u["n"] = dict(row["n"])
+            u["last"] = max(u.get("last") or 0, row.get("last") or 0)
+            if first:
+                u.update(status=row["status"], since=row["since"], ask=row.get("ask"))
+            else:
+                self.status(uid, row["status"], row["since"], ask=row.get("ask"))
+        cur_keys = [k for k, j in list(self.open.items()) if j["u"] == uid]
+        want_key = job[0] if (job and self.units[uid]["status"] == "working") else None
+        for k in cur_keys:
+            if k != want_key:
+                self.end(k, now(), "ok")
+        if want_key:
+            _, kind, t0, label, x, w = job
+            if want_key in self.open:
+                self.relabel(want_key, label, w)
+            else:
+                self.start(want_key, uid, kind, t0 or now(), label, x, w)
+
+    def prune_synthetic(self, keep, prefix=""):
+        """Remove synthetic units with the given prefix that are no longer in keep."""
+        for uid in [i for i in list(self.synthetic) if i.startswith(prefix) and i not in keep]:
+            for k in [k for k, j in list(self.open.items()) if j["u"] == uid]:
+                self.end(k, now(), "gone")
+            self.synthetic.pop(uid, None)
+            if uid in self.units:
+                self.emit(now(), uid, "leave", "leave", l=self.units.pop(uid)["title"])
+
+    def refresh_subagents(self, first=False):
+        """Show local subagent rows that T3 tracks without creating a child thread row."""
+        if not self.has_subagent_rows:
+            return
+        t_now = now()
+        cutoff = iso(t_now - IDLE_HOURS * 3600000)
+        keep = set()
+        rows = self.q(f"""SELECT s.subagent_id, s.thread_id, s.status, s.started_at, s.completed_at, s.updated_at, s.payload_json
+            FROM {{P}}subagents s
+            WHERE s.child_thread_id IS NULL
+              AND (s.status IN {OPEN} OR s.updated_at>=?)
+              AND (CASE WHEN json_valid(s.payload_json) THEN json_extract(s.payload_json,'$.remoteChild') IS NULL ELSE 1 END)
+            ORDER BY s.updated_at DESC LIMIT 40""", cutoff)
+        for sid, parent_tid, st, started, completed, updated, raw in rows:
+            parent = self.units.get(parent_tid)
+            if not parent:
+                continue
+            try:
+                d = json.loads(raw or "{}")
+            except ValueError:
+                d = {}
+            uid = f"sub:{sid}"
+            status = RUN.get(st, "stopped")
+            if status not in ("working", "waiting", "queued") and (ms(completed or updated or started) or 0) < t_now - IDLE_HOURS * 3600000:
+                continue
+            keep.add(uid)
+            model = str(d.get("executedModel") or d.get("model") or (d.get("modelSelection") or {}).get("model") or parent.get("model") or "?")
+            inst = str(d.get("providerInstanceId") or d.get("driver") or "")
+            born = ms(started) or ms(updated) or t_now
+            since = ms(completed or updated or started) or born
+            title = told(d.get("title") or d.get("prompt") or "Subagent", 120)
+            row = {"id": uid, "parent": parent_tid, "project": parent["project"], "title": title,
+                   "provider": provider(inst, model) if (inst or model != "?") else parent["provider"],
+                   "model": model.rsplit("/", 1)[-1], "effort": None, "status": status,
+                   "since": since, "born": born, "last": ms(updated) or since, "n": {}, "fails": 0, "blocks": 0,
+                   "ctx": None, "cache": None, "plan": None, "pr": None, "branch": parent.get("branch"),
+                   "lines": 0, "mode": parent.get("mode"), "ask": None, "link": parent.get("link")}
+            meta = {"asked": told(d.get("prompt") or title, 400), "said": told(d.get("result") or "", 500), "calls": []}
+            job = (f"subjob:{sid}", "think", born, title, "quill", "") if status == "working" else None
+            self.sync_synthetic_unit(uid, row, meta, job, first)
+        self.prune_synthetic(keep, prefix="sub:")
+
+    def synthetic_unit(self, uid):
+        meta = self.synthetic.get(uid) or {}
+        u = self.units.get(uid) or {}
+        return {"asked": meta.get("asked") or u.get("title") or "", "said": meta.get("said") or "", "recent": list(meta.get("recent") or [])[:24]}
+
+    def synthetic_console(self, uid, n=6):
+        meta = self.synthetic.get(uid) or {}
+        return list(meta.get("calls") or [])[-n:]
 
     def latest_limits(self):
         """Every limit once, in the order to show them in."""
@@ -661,8 +757,73 @@ class LiveFeed(Feed):
                 self.projects[pid]["work"] = n
         t = now()
         self.limits = self.with_burn([x for x in self.latest_limits() if x["at"] > t - 7200000], t)
+        self.tokens = self.tokens_24h(t)
         self.caravans = [{"name": told(n, 60), "next": ms(d)} for n, d in self.q(
             "SELECT title,next_run_at FROM scheduled_tasks WHERE enabled=1 AND next_run_at>? ORDER BY next_run_at LIMIT 6", iso(t))]
+
+    def seek_turns(self, t):
+        """A provider_turns rowid shortly before time t, found by binary search so 24h sums stay fast on large DBs."""
+        want = iso(t)
+        lo, hi = 1, (self.q("SELECT max(rowid) FROM {P}provider_turns")[0][0] or 0) + 1
+        while lo < hi:
+            mid = (lo + hi) // 2
+            near = self.q("SELECT started_at,rowid FROM {P}provider_turns WHERE rowid>=? AND started_at IS NOT NULL ORDER BY rowid LIMIT 15", mid)
+            if near and sorted(near)[len(near) // 2][0] < want:
+                lo = near[0][1] + 1
+            else:
+                hi = mid
+        return max(0, lo - 250)
+
+    def tokens_24h(self, t=None):
+        """Burned tokens over the last 24 h per provider from provider_turns.turnTokenUsage."""
+        if not self.has_turn_times:
+            return []
+        t = t or now()
+        since = iso(t - 86400000)
+        start = self.seek_turns(t - 86400000)
+        if self.has_pt_provider:
+            sql = """SELECT p.provider_instance_id, t.provider_instance_id,
+                            json_extract(t.payload_json,'$.modelSelection.model'),
+                            json_extract(pt.payload_json,'$.turnTokenUsage')
+                     FROM {P}provider_turns pt
+                     JOIN {P}threads t ON t.thread_id=pt.thread_id
+                     LEFT JOIN {P}provider_threads p ON p.provider_thread_id=pt.provider_thread_id
+                     WHERE pt.rowid>? AND pt.started_at>=?
+                       AND json_extract(pt.payload_json,'$.turnTokenUsage') IS NOT NULL"""
+        else:
+            sql = """SELECT NULL, t.provider_instance_id,
+                            json_extract(t.payload_json,'$.modelSelection.model'),
+                            json_extract(pt.payload_json,'$.turnTokenUsage')
+                     FROM {P}provider_turns pt
+                     JOIN {P}threads t ON t.thread_id=pt.thread_id
+                     WHERE pt.rowid>? AND pt.started_at>=?
+                       AND json_extract(pt.payload_json,'$.turnTokenUsage') IS NOT NULL"""
+        totals = {}
+        for pt_prov, t_prov, model, raw in self.q(sql, start, since):
+            try:
+                d = json.loads(raw) if isinstance(raw, str) else raw
+            except (ValueError, TypeError):
+                continue
+            if not isinstance(d, dict):
+                continue
+            inp = int(d.get("inputTokens") or d.get("input_tokens") or 0)
+            cached = int(d.get("cachedInputTokens") or d.get("cached_input_tokens") or d.get("cacheReadInputTokens") or 0)
+            out = int(d.get("outputTokens") or d.get("output_tokens") or 0)
+            total = int(d.get("totalTokens") or d.get("total_tokens") or (inp + out))
+            if total <= 0:
+                continue
+            tu_models = d.get("models")
+            turn_model = tu_models[0] if isinstance(tu_models, list) and tu_models and isinstance(tu_models[0], str) else ""
+            inst = pt_prov or t_prov or ""
+            use_model = turn_model or ("" if (pt_prov and t_prov and pt_prov != t_prov) else (model or ""))
+            who = provider(inst, use_model)
+            rec = totals.setdefault(who, {"provider": who, "total": 0, "input": 0, "cached": 0, "output": 0, "turns": 0})
+            rec["total"] += total
+            rec["input"] += inp
+            rec["cached"] += min(cached, inp) if inp else cached
+            rec["output"] += out
+            rec["turns"] += 1
+        return sorted(totals.values(), key=lambda x: (-x["total"], x["provider"]))
 
     def with_burn(self, limits, t):
         """Attach burn rate (%/hour) and estimated time to empty (ms) from recent limit samples in memory."""
@@ -912,8 +1073,10 @@ class LiveFeed(Feed):
             touched = self.items()
             if threads:
                 self.refresh_threads()
-                touched |= {i for i, u in self.units.items() if u["status"] in ("working", "waiting", "queued")}
-            for uid in touched & self.units.keys():
+                touched |= {i for i, u in self.units.items() if i not in self.synthetic and u["status"] in ("working", "waiting", "queued")}
+            else:
+                self.refresh_subagents(False)
+            for uid in (touched & self.units.keys()) - self.synthetic.keys():
                 self.look(uid)
             self.drop()
             if threads:
@@ -938,6 +1101,9 @@ class LiveFeed(Feed):
         return lambda rid, key: known.get(key, "open" if rid > row else "gone")
 
     def unit(self, uid):
+        with self.lock:
+            if uid in self.synthetic:
+                return self.synthetic_unit(uid)
         going, db = self.going(), self.connect()
         try:
             one = lambda ty, order: (db.execute(f"SELECT json_extract(payload_json,'$.text') FROM {self.ITEMS} WHERE thread_id=? AND type=? ORDER BY ordinal {order} LIMIT 1", (uid, ty)).fetchone() or [""])[0]
@@ -993,9 +1159,12 @@ class LiveFeed(Feed):
     def console(self, ids, n=6):
         with self.lock:
             ids, n = self.asked_ids(ids, n)
-        going, db, out = self.going(), self.connect(), {}
+            synth = {uid: self.synthetic_console(uid, n) for uid in ids if uid in self.synthetic}
+        going, db, out = self.going(), self.connect(), dict(synth)
         try:
             for uid in ids:
+                if uid in synth:
+                    continue
                 rows = db.execute(f"SELECT rowid,turn_item_id,type,status,payload_json,updated_at,{self.FAILED} FROM {self.ITEMS} WHERE thread_id=? AND +type IN ({','.join('?' * len(CALLS))}) "
                                   "ORDER BY ordinal DESC LIMIT ?", (uid, *CALLS, n)).fetchall()
                 calls = [(going(rid, key), ty, st, json.loads(d), at, nonexec, head) for rid, key, ty, st, d, at, nonexec, head in reversed(rows)]

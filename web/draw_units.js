@@ -21,8 +21,11 @@ function reforgeDrawPos(r, u, nowMs) {
   if (u.x <= b.x || u.x >= b.x + b.w - 1 || u.y <= b.y || u.y >= b.y + b.h - 1) return { x: u.x, y: u.y, watching: false };
   const runnerY = b.y + 5.08;
   if (Math.abs(u.y - runnerY) < 0.7) return { x: u.x, y: u.y, watching: true };
-  const p = clamp01((nowMs - job.since) / job.dur);
-  const k = p < 0.16 ? ease(p / 0.16) : p > 0.80 ? ease((1 - p) / 0.20) : 1;
+  const workMs = nowMs - job.since - (job.travel || 0);
+  if (workMs <= -400) return { x: u.x, y: u.y, watching: false };
+  const workDur = job.workDur || job.dur;
+  const p = clamp01((workMs + 400) / (workDur + 400));
+  const k = p < 0.14 ? ease(p / 0.14) : p > 0.84 ? ease((1 - p) / 0.16) : 1;
   return { x: u.x, y: u.y + (runnerY - u.y) * k, watching: k > 0.35 };
 }
 

@@ -1,7 +1,7 @@
-import { JOB_VERB, PROVIDER_COLOR } from "./palette.js";
+import { JOB_VERB, PROVIDER_COLOR, PROVIDER_NAME } from "./palette.js";
 import { Bars, buildHealthBtn } from "./bars.js";
 import { healthView } from "./health.js";
-import { fmtElapsed, fmtTimeShort, leftOf, lowest } from "./names.js";
+import { fmtElapsed, fmtTimeShort, fmtTokens, leftOf, lowest } from "./names.js";
 import { contextTag, dwarfIcon, el, instIcon, keyBtn, spriteIcon } from "./screens.js";
 import { buildKeyGroups, describeJob, hallColor } from "./explain.js";
 import { renderUnitPanel } from "./unit_panel.js";
@@ -359,6 +359,24 @@ export class UI {
         box.append(r);
       }
       if (some.length < all.length) box.append(keyBtn(tv ? "" : "e ", `${all.length - some.length} more`, () => this.actions.openScreen("health")));
+    }
+
+    if (!this.narrow && this.sim.tokens.length) {
+      const sum = this.sim.tokens.reduce((a, t) => a + (t.total || 0), 0);
+      const local = this.sim.tokens.find(t => t.provider === "local");
+      const pick = local || this.sim.tokens[0];
+      const col = PROVIDER_COLOR[pick.provider] || "gray";
+      const label = PROVIDER_NAME[pick.provider] || pick.provider || "Other";
+      const fmt = n => n < 1000 ? String(n) : fmtTokens(n);
+      const btn = el("button", "item-btn row tok-line");
+      btn.type = "button";
+      btn.title = "Open Health (e) for full 24h burned tokens by provider";
+      btn.append(
+        el("span", `trunc c-${col}`, `${label} ${fmt(pick.total || 0)}`),
+        el("span", "c-gray", `24h ${fmt(sum)}`),
+      );
+      btn.addEventListener("click", () => this.actions.openScreen("health"));
+      box.append(btn);
     }
 
     const car = this.sim.caravanPosition();

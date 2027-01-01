@@ -76,8 +76,10 @@ export function skillRank(count) {
   return { index: idx, name: SKILL_TIERS[idx][1], count: n };
 }
 
-/** Tokens in a few letters: 147K, 1.1M. */
-export const fmtTokens = n => n < 999500 ? `${Math.max(1, Math.round(n / 1000))}K` : `${(n / 1e6).toFixed(1).replace(".0", "")}M`;
+/** Tokens in a few letters: 147K, 1.1M, 1.2B. */
+export const fmtTokens = n => n < 999500 ? `${Math.max(1, Math.round(n / 1000))}K`
+  : n < 999500000 ? `${(n / 1e6).toFixed(1).replace(".0", "")}M`
+  : `${(n / 1e9).toFixed(1).replace(".0", "")}B`;
 
 /** How full an agent's context is, from [tokens in use, tokens at which it is shortened, tokens that the model takes]. Without the last two it is the number alone, and null if its provider does not tell. */
 export function contextOf(ctx) {

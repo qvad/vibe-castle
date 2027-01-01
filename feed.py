@@ -78,7 +78,7 @@ class Feed:
         self.units, self.open, self.projects = {}, {}, {}
         self.numbers = itertools.count(1)
         self.background_jobs = {}   # (unit, task): command left running
-        self.limits, self.caravans = [], []
+        self.limits, self.caravans, self.tokens = [], [], []
         self.day, self.turn = [], itertools.count()   # the finished jobs of the last 24 h, a heap with the oldest in front; the turn only orders jobs of the same time
         self.kinds, self.today, self.tools = Counter(), Counter(), {}
         self.recent = []   # refused calls, newest first
@@ -256,7 +256,7 @@ class Feed:
                                for i, p in self.projects.items()), key=lambda p: (not p["today"], -p["work"]))
             return {"now": t, "cursor": self.seq, "demo": self.demo,
                     "projects": [p for n, p in enumerate(projects) if n < 14 or p["id"] in used],
-                    "units": units, "limits": self.limits, "caravans": self.caravans,
+                    "units": units, "limits": self.limits, "caravans": self.caravans, "tokens": self.tokens,
                     "totals": {**{k: n for k, n in self.kinds.items() if n}, "fails": self.kinds["fails"], "blocks": self.kinds["blocks"]},
                     "tools": sorted(self.tools.values(), key=lambda x: (-x["n"], x["w"]))[:60],
                     "refused": recent}

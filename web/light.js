@@ -13,22 +13,45 @@ const AMBIENT = { great: 0.46, corridor: 0.36, infirmary: 0.46, dormitory: 0.12,
 export const SHINE_REACH = 2.25;
 const shines = new Map();
 
+/** Parse a #rrggbb hex string (or any CSS color via 1x1 canvas fallback) into [r, g, b]. */
+function parseRgb(color) {
+  if (typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color)) {
+    const v = parseInt(color.slice(1), 16);
+    return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+  }
+  const c = document.createElement("canvas");
+  c.width = c.height = 1;
+  const g = c.getContext("2d");
+  g.fillStyle = color;
+  g.fillRect(0, 0, 1, 1);
+  const d = g.getImageData(0, 0, 1, 1).data;
+  return [d[0], d[1], d[2]];
+}
+
 /** The shine of a screen or of a cave-in: strong in the middle, gone at the edge, in the same cells as the light of the lamps. */
 export function shineOf(color) {
-  if (!shines.has(color)) {
-    const n = 2 * SHINE_REACH * CELLS, canvas = document.createElement("canvas"), ctx = canvas.getContext("2d");
+  let canvas = shines.get(color);
+  if (!canvas) {
+    const n = 2 * SHINE_REACH * CELLS;
+    canvas = document.createElement("canvas");
     canvas.width = canvas.height = n;
-    ctx.fillStyle = color;
+    const ctx = canvas.getContext("2d"), img = ctx.createImageData(n, n), data = img.data;
+    const [r, g, b] = parseRgb(color);
+    const half = n / 2;
     for (let y = 0; y < n; y++) {
+      const dy = y + 0.5 - half, rowOff = (y & 3) * 4;
       for (let x = 0; x < n; x++) {
-        const near = Math.max(0, 1 - Math.hypot(x + 0.5 - n / 2, y + 0.5 - n / 2) / (n / 2));
-        ctx.globalAlpha = Math.floor(near * 5 + SIEVE[(y % 4) * 4 + (x % 4)]) / 5;
-        ctx.fillRect(x, y, 1, 1);
+        const near = Math.max(0, 1 - Math.hypot(x + 0.5 - half, dy) / half);
+        const a = Math.floor(near * 5 + SIEVE[rowOff + (x & 3)]) / 5;
+        if (a <= 0) continue;
+        const at = (y * n + x) * 4;
+        data[at] = r; data[at + 1] = g; data[at + 2] = b; data[at + 3] = Math.round(a * 255);
       }
     }
+    ctx.putImageData(img, 0, 0);
     shines.set(color, canvas);
   }
-  return shines.get(color);
+  return canvas;
 }
 
 /** Paints the light on a small picture that lies over the rooms, from the row SURFACE_ROWS on. */
@@ -36,11 +59,13 @@ export class LightPainter {
   constructor() {
     this.canvas = document.createElement("canvas");
     this.ctx = this.canvas.getContext("2d");
+    this.paintVer = 0;
   }
 
   picture(world) {
     const { whole, boxes } = world.news(this);
     if (whole) this._shine(world);
+    if (whole || boxes.length) this.paintVer++;
     for (const { x, y, w, h } of boxes) {
       const top = Math.max(SURFACE_ROWS, y);
       if (y + h > top) this._paint(world, x, top, w, y + h - top);
