@@ -134,7 +134,7 @@ Both pictures on this page were recorded with T3 Code 0.1.18 and made-up tasks. 
 
 `z` and `m` together are meant for a second screen. On a computer that is connected to a TV, open http://localhost:8437/?tv instead: the page is enlarged for a big screen, the calm view is on from the start, and the arrow keys, Enter and Esc reach everything.
 
-The hammer, the console, a book, the bell and the other instruments each have a soft sound of their own. Work out of view is hardly heard, but an agent that needs you is heard from everywhere. The game is silent until you press `m`, and while its tab is hidden. It remembers what you choose with `m`, and after a reload the sound comes back with your next key or click. The page for the TV starts with sound if you have not chosen anything yet. With `/?tv&quiet` it is always silent.
+The hammer, the console, a book, the bell and the other instruments each have a soft sound of their own. Work out of view is hardly heard, but an agent that needs you is heard from everywhere. Sound is off by default on every device. Press `m` to turn it on. The game remembers your choice and falls silent while its tab is hidden. With `/?tv&quiet` it is always silent.
 
 The game comes without music, but it can play yours. Make a folder `web/music` and copy MP3 files into it. No restart is needed, and Git ignores the folder. The pieces play one after the other, with a break of 75 seconds in between. `m` then goes from music and sounds to sounds only, and from there to silence. Music in C major, G major or A minor goes well with the sounds.
 

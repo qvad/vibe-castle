@@ -120,7 +120,7 @@ Sound, look, pause and zoom keys work in calm view. Press `z` or `Esc` to restor
 
 On a TV with the webOS `PalmServiceBridge` the page asks the screen saver to wait while the game is visible, connected and unpaused. It lets the screen saver run otherwise.
 
-**Sound** (`m`) switches between sounds and silence. With MP3 files in `web/music/` it cycles through music with sounds, sounds only and silence. The ordinary page defaults to silence, TV to sound, with music if there is any. A saved choice takes precedence. `/?tv&quiet` keeps sound off. A gesture can start sound when the browser blocks it. A hidden page falls silent.
+**Sound** (`m`) switches between sounds and silence. With MP3 files in `web/music/` it cycles through music with sounds, sounds only and silence. Sound defaults to off on every device. A saved choice takes precedence. `/?tv&quiet` keeps sound off. A gesture can start sound when the browser blocks it. A hidden page falls silent.
 
 The page makes the sound effects in `web/sound.js`. Work out of view sounds farther away. A request for the player carries even at a distance. Repeated sounds are spaced out. A command or edit gives at most ten strokes. Replay sounds are softer. Pieces of music play in turn, in the order of their file names, with 75 s between them.
 
@@ -135,7 +135,7 @@ Graphics use a 16 px grid. `tools/make_sprites.py` packs 482 named sprites into 
 ## Technical rules
 
 - The page uses JavaScript modules without a build step. Feed text goes into text nodes. Still parts of the map are cached off screen.
-- The main loop leaves at least 33 ms between draws and skips hidden tabs. Reduced motion holds the walking frames and mill wheel still.
+- The main loop targets 30 ms between draws on desktop, or 15 ms while the camera or something in view moves. TV mode targets 48 ms during motion and follows a 120 ms animation beat otherwise. Hidden tabs are skipped. Reduced motion holds the walking frames and mill wheel still.
 - On a lost connection the status line reports the loss, and so does the line of the calm view. When the server answers but cannot read T3 Code's data, they say that instead. Machine readings drop out. The feed client asks for a full state on recovery.
 - `window.fort.debug()` returns the following object. A question mark in a value below means the value can be null.
 
