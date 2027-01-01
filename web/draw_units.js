@@ -259,7 +259,7 @@ function stampAt(ctx, bake, key, px, py, sc, x, y, w, h, paint) {
 
 export function drawDwarf(ctx, drawer, r, u, nowMs, allUnits = null, parentIds = null) {
   const { world, sim, tile: t, camX, camY, reducedMotion } = r, sc = t / 16, { bake } = drawer;
-  const anim = reducedMotion ? 0 : Math.floor(nowMs / 380);
+  const anim = reducedMotion ? 0 : Math.floor(nowMs / 360);
   const tick = reducedMotion ? 0 : Math.floor(nowMs / 120);
   const pos = reforgeDrawPos(r, u, nowMs);
   const px = Math.round(pos.x * t - camX), py = Math.round(pos.y * t - camY);
@@ -287,7 +287,7 @@ export function drawDwarf(ctx, drawer, r, u, nowMs, allUnits = null, parentIds =
   const salt = u.id.charCodeAt(u.id.length - 1) || 0;
 
   if (u.status === "waiting") {
-    ctx.globalAlpha = reducedMotion || Math.floor(nowMs / 420) % 2 === 0 ? 0.35 : 0.16;
+    ctx.globalAlpha = reducedMotion || Math.floor(nowMs / 480) % 2 === 0 ? 0.35 : 0.16;
     ctx.fillStyle = PAL.yellow;
     ctx.fillRect(px - 4, py - 4, t + 8, t + 8);
     ctx.globalAlpha = 1;

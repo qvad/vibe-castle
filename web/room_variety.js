@@ -469,7 +469,7 @@ export function drawGardenVariety(ctx, x, y, u, tree, tier, nowMs, reducedMotion
     f(20, 23, 8, 3, "#4f8fba");
     f(21, 15, 6, 9, "#140c1c"); f(22, 16, 4, 7, "#deeed6"); f(24, 16, 2, 7, "#8595a1");
     // Lively twin arching water jets + sparkling white ripples
-    const jet = reducedMotion ? 0 : (Math.floor(nowMs / 200) & 1);
+    const jet = reducedMotion ? 0 : (Math.floor(nowMs / 240) & 1);
     f(23, 9 - jet, 2, 8 + jet, "#ffffff");
     f(19, 10 + jet, 4, 2, "#8be0f0"); f(25, 10 + jet, 4, 2, "#8be0f0");
     f(16 - jet, 13 + jet, 3, 6, "#8be0f0"); f(29 + jet, 13 + jet, 3, 6, "#8be0f0");
@@ -676,7 +676,7 @@ export function drawGardenVariety(ctx, x, y, u, tree, tier, nowMs, reducedMotion
 export function drawGlobeVariety(ctx, x, y, u, globe, nowMs, reducedMotion, lit = true) {
   const f = rFn(ctx, x, y, u);
   const t = reducedMotion ? 0 : nowMs * 0.001;
-  const spin = reducedMotion ? 0 : Math.floor(nowMs / 200) % 8;
+  const spin = reducedMotion ? 0 : Math.floor(nowMs / 240) % 8;
   ctx.save();
   // Grounded contact shadow & turned multi-step wooden pedestal + brass C-cradle
   f(2, 31, 12, 3, "#100e1880");
@@ -752,7 +752,7 @@ export function drawGlobeVariety(ctx, x, y, u, globe, nowMs, reducedMotion, lit 
 export function drawBookcaseVariety(ctx, x, y, u, books, nowMs, reducedMotion, lit = true, salt = 0) {
   const f = rFn(ctx, x, y, u);
   const t = reducedMotion ? 0 : nowMs * 0.001 + salt * 0.7;
-  const tick200 = reducedMotion ? 0 : Math.floor(nowMs / 200);
+  const flick = reducedMotion ? 0 : Math.floor(nowMs / 240);
   ctx.save();
   for (const [sIdx, rowY] of [6, 15, 24].entries()) {
     f(3, rowY - 1, 26, 7, "#241422");
@@ -767,7 +767,7 @@ export function drawBookcaseVariety(ctx, x, y, u, books, nowMs, reducedMotion, l
   switch (books.curio) {
     case "candle":
       f(14, 0, 2, 3, "#f2d8a0");
-      if (lit) f(14, -2 + (tick200 & 1), 2, 2, "#ffdf55");
+      if (lit) f(14, -2 + (flick & 1), 2, 2, "#ffdf55");
       break;
     case "crystal":
       f(13, -1, 4, 4, "#6dc2ca"); f(14, -1, 2, 2, "#fff6c8");
@@ -812,9 +812,9 @@ export function drawBookcaseVariety(ctx, x, y, u, books, nowMs, reducedMotion, l
       f(fx, fy, 3, 4, "#fff6c8");
       f(fx + 4, fy, 3, 4, "#f2d8a0");
       f(fx + 3, fy, 1, 4, books.spines[0]);
-      if ((tick200 & 1) === 0) f(fx + 2, fy - 1, 3, 2, "#fff6c8");
+      if ((flick & 1) === 0) f(fx + 2, fy - 1, 3, 2, "#fff6c8");
     } else if (books.anim === "shimmer") {
-      const slot = Math.floor(nowMs / 300 + salt) % 6;
+      const slot = Math.floor(nowMs / 360 + salt) % 6;
       const rowY = [6, 15, 24][Math.floor(nowMs / 900 + salt) % 3];
       ctx.globalAlpha = 0.72;
       f(4 + slot * 4, rowY, 3, 6, "#fff6c8");
@@ -838,7 +838,7 @@ export function drawBookcaseVariety(ctx, x, y, u, books, nowMs, reducedMotion, l
 export function drawAccentVariety(ctx, x, y, u, accent, nowMs, reducedMotion, lit = true) {
   const f = rFn(ctx, x, y, u);
   const t = reducedMotion ? 0 : nowMs * 0.001;
-  const tick200 = reducedMotion ? 0 : Math.floor(nowMs / 200);
+  const flick = reducedMotion ? 0 : Math.floor(nowMs / 240);
   ctx.save();
   // Grounded shadow + carved fluted stone pedestal (except clock/scope which stand on floor)
   f(1, 29, 14, 3, "#100e1880");
@@ -854,7 +854,7 @@ export function drawAccentVariety(ctx, x, y, u, accent, nowMs, reducedMotion, li
       f(4, 15, 8, 9, "#140c1c"); f(5, 16, 6, 7, accent.main);
       f(6, 16, 3, 4, accent.hi); f(6, 16, 1, 2, "#ffffffaa");
       f(5, 19, 6, 1, accent.accent); f(7, 20, 2, 3, "#140c1c55");
-      if (lit && !reducedMotion && (Math.floor(nowMs / 500) % 4 === 0)) f(6, 12, 3, 2, "#fff6c8");
+      if (lit && !reducedMotion && (Math.floor(nowMs / 480) % 4 === 0)) f(6, 12, 3, 2, "#fff6c8");
       break;
     case "samurai":
       // Horned kabuto helmet (golden crescent V crest) + shaded crimson lamellar cuirass
@@ -889,7 +889,7 @@ export function drawAccentVariety(ctx, x, y, u, accent, nowMs, reducedMotion, li
       f(10, 13, 4, 6, "#140c1c"); f(11, 14, 2, 4, accent.accent); f(11, 14, 1, 2, "#ffffffaa");
       f(7, 9, 4, 2, "#deeed6");
       if (lit && !reducedMotion) {
-        const b = tick200 % 4;
+        const b = flick % 4;
         f(6, 11 - b, 2, 2, accent.hi);
         f(11, 12 - ((b + 2) % 4), 2, 2, accent.accent);
       }
@@ -912,7 +912,7 @@ export function drawAccentVariety(ctx, x, y, u, accent, nowMs, reducedMotion, li
       for (const bx of [4, 7, 10]) f(bx, 7, 1, 16, accent.hi);
       f(4, 21, 8, 2, accent.main); f(5, 21, 6, 1, accent.hi);
       {
-        const hop = reducedMotion ? 0 : ((Math.floor(nowMs / 400) & 1) ? -1 : 0);
+        const hop = reducedMotion ? 0 : ((Math.floor(nowMs / 360) & 1) ? -1 : 0);
         f(6, 15 + hop, 4, 3, accent.accent); f(7, 15 + hop, 2, 1, "#fff6c8"); f(9, 15 + hop, 1, 1, "#d04648");
       }
       break;
@@ -936,7 +936,7 @@ export function drawAccentVariety(ctx, x, y, u, accent, nowMs, reducedMotion, li
       for (const cx of [3, 7, 11]) {
         f(cx, 7, 2, 5, "#f2d8a0"); f(cx, 7, 1, 4, "#fff6c8");
         if (lit) {
-          const fl = (tick200 + cx) & 1;
+          const fl = (flick + cx) & 1;
           f(cx, 4 + fl, 2, 3, accent.hi); f(cx, 5 + fl, 1, 2, "#ffffff");
         }
       }
@@ -958,7 +958,7 @@ export function drawAccentVariety(ctx, x, y, u, accent, nowMs, reducedMotion, li
       break;
     case "banner": {
       // Steel halberd polearm + shaded swallowtail crimson heraldic pennant
-      const wave = reducedMotion ? 0 : (Math.floor(nowMs / 300) & 1);
+      const wave = reducedMotion ? 0 : (Math.floor(nowMs / 360) & 1);
       f(6, 2, 4, 4, "#deeed6"); f(7, 2, 1, 3, "#ffffff"); f(7, 4, 2, 20, accent.main);
       f(3, 6, 10, 12, "#140c1c"); f(4, 7, 8, 10, accent.hi);
       f(4, 7, 8, 1, accent.accent); f(10, 8, 2, 8, "#140c1c33");
@@ -992,7 +992,7 @@ export function drawAccentVariety(ctx, x, y, u, accent, nowMs, reducedMotion, li
       f(4, 7, 8, 10, "#140c1c"); f(5, 8, 6, 8, accent.hi);
       f(5, 8, 6, 2, accent.accent); f(6, 9, 2, 5, "#fff6c8"); f(10, 9, 1, 6, accent.main);
       f(3, 16, 2, 2, "#6daa2c"); f(11, 16, 2, 2, "#6daa2c"); // tiny laurel sprigs
-      if (lit && !reducedMotion && (Math.floor(nowMs / 300) & 1)) f(6, 5, 3, 2, "#ffffff");
+      if (lit && !reducedMotion && (Math.floor(nowMs / 360) & 1)) f(6, 5, 3, 2, "#ffffff");
       break;
   }
   ctx.restore();
@@ -1163,7 +1163,7 @@ export function drawFireFlame(ctx, x, y, u, style, isHearth, fireState, nowMs, r
 
   if (spec && fireImg && fireImg.complete && fireImg.naturalWidth > 0) {
     const [sx, sy, frames, sw, sh] = spec;
-    const stepMs = burning ? 110 : 260;
+    const stepMs = burning ? 120 : 240;
     const frame = reducedMotion ? 0 : (Math.floor((nowMs + phase * 173) / stepMs) % frames);
     const drop = fh - sh;
     ctx.imageSmoothingEnabled = false;
@@ -1218,7 +1218,7 @@ function drawGearWheel(f, gx, gy, size, rimCol, spokeCol, hubCol, diag) {
 export function drawMachineVariety(ctx, x, y, u, m, running, nowMs, reducedMotion, lit = true) {
   const f = rFn(ctx, x, y, u);
   const t = reducedMotion ? 0 : nowMs * 0.001;
-  const step = reducedMotion ? 0 : Math.floor(nowMs / (running ? 100 : 400));
+  const step = reducedMotion ? 0 : Math.floor(nowMs / (running ? 120 : 480));
   ctx.save();
 
   switch (m.kind) {
@@ -1428,7 +1428,7 @@ export function drawMachineVariety(ctx, x, y, u, m, running, nowMs, reducedMotio
 export function drawLampVariety(ctx, x, y, u, lamp, nowMs, reducedMotion, lit = true) {
   const f = rFn(ctx, x, y, u);
   const t = reducedMotion ? 0 : nowMs * 0.001;
-  const fl = reducedMotion ? 0 : (Math.floor(nowMs / 200) & 1);
+  const fl = reducedMotion ? 0 : (Math.floor(nowMs / 240) & 1);
   ctx.save();
   f(3, 29, 10, 3, "#100e1880");
   f(3, 27, 10, 4, "#140c1c"); f(4, 28, 8, 2, lamp.post); f(5, 28, 5, 1, lamp.hi);
@@ -1526,7 +1526,7 @@ export function drawWallArtVariety(ctx, x, y, u, art, nowMs, reducedMotion, lit 
   switch (art.kind) {
     case "stars":
       for (const [sx, sy] of [[12, 4], [19, 7], [25, 4], [32, 8], [16, 10], [29, 5]]) {
-        f(sx, sy, 2, 1, (Math.floor(nowMs / 400 + sx) & 1) && lit ? art.fg : art.accent);
+        f(sx, sy, 2, 1, (Math.floor(nowMs / 360 + sx) & 1) && lit ? art.fg : art.accent);
       }
       break;
     case "blueprint":
@@ -1541,7 +1541,7 @@ export function drawWallArtVariety(ctx, x, y, u, art, nowMs, reducedMotion, lit 
       break;
     case "sea":
       f(8, 8, 32, 5, art.fg);
-      f(12 + (reducedMotion ? 0 : Math.floor(nowMs / 500) % 4), 10, 5, 1, art.accent);
+      f(12 + (reducedMotion ? 0 : Math.floor(nowMs / 480) % 4), 10, 5, 1, art.accent);
       f(22, 3, 1, 5, "#854c30");
       f(23, 3, 2, 1, art.accent); f(23, 4, 4, 2, art.accent); f(23, 6, 5, 1, art.accent);
       f(18, 7, 11, 2, "#854c30"); f(19, 8, 9, 1, "#593326");
@@ -1627,7 +1627,7 @@ export function drawRackVariety(ctx, x, y, u, rack, stockCount, nowMs, reducedMo
   if (lit && stockCount > 0 && !reducedMotion) {
     const slot = Math.floor(nowMs / 900) % stockCount;
     const gx = [8, 23, 38][slot % 3], gy = [24, 14, 4][Math.floor(slot / 3)];
-    if ((Math.floor(nowMs / 200) & 3) === 0) f(gx, gy, 2, 2, rack.hi);
+    if ((Math.floor(nowMs / 240) & 3) === 0) f(gx, gy, 2, 2, rack.hi);
   }
   ctx.restore();
 }
@@ -1700,7 +1700,7 @@ export function drawBedVariety(ctx, x, y, u, bed, nowMs, reducedMotion, lit = tr
     f(bx + 1, 26, 14, 1, "#140c1c66");
   }
   if (lit) {
-    const fl = reducedMotion ? 0 : (Math.floor(nowMs / 200) & 1);
+    const fl = reducedMotion ? 0 : (Math.floor(nowMs / 240) & 1);
     ctx.globalAlpha = 0.22;
     ctx.drawImage(shineOf("#ffdf55"), Math.round(x + 17 * u), Math.round(y - 3 * u), Math.round(14 * u), Math.round(14 * u));
     ctx.globalAlpha = 1;
@@ -1714,7 +1714,7 @@ export function drawBellVariety(ctx, bellX, bellY, u, bell, nowMs, reducedMotion
   const fb = rFn(ctx, bellX, bellY, u);
   const t = reducedMotion ? 0 : nowMs * 0.001;
   const sw = reducedMotion ? 0 : Math.round(Math.sin(t * 1.6));
-  const fl = reducedMotion ? 0 : (Math.floor(nowMs / 300) & 1);
+  const fl = reducedMotion ? 0 : (Math.floor(nowMs / 360) & 1);
   ctx.save();
   // Carved timber mounting yoke & crown loop
   fb(18, 10, 12, 3, "#140c1c"); fb(19, 11, 10, 1, "#854c30");
@@ -1805,11 +1805,11 @@ export function drawDeskCurio(ctx, deskX, deskTopY, u, desk, nowMs, reducedMotio
     ctx.save(); ctx.translate(deskX, deskTopY); paintDeskCurioStatic(ctx, u, desk); ctx.restore();
   }
   if (!lit) return;
-  const tick200 = reducedMotion ? 0 : Math.floor(nowMs / 200);
+  const flick = reducedMotion ? 0 : Math.floor(nowMs / 240);
   if (desk.id === "candle") {
     ctx.fillStyle = desk.accent;
-    ctx.fillRect(Math.round(deskX + 6 * u), Math.round(deskTopY + (2 - (tick200 & 1)) * u), Math.max(1, Math.round(2 * u)), Math.max(1, Math.round(2 * u)));
-  } else if (desk.id === "crystal" && !reducedMotion && (tick200 & 1)) {
+    ctx.fillRect(Math.round(deskX + 6 * u), Math.round(deskTopY + (2 - (flick & 1)) * u), Math.max(1, Math.round(2 * u)), Math.max(1, Math.round(2 * u)));
+  } else if (desk.id === "crystal" && !reducedMotion && (flick & 1)) {
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(Math.round(deskX + 6 * u), Math.round(deskTopY + u), Math.max(1, Math.round(2 * u)), Math.max(1, Math.round(u)));
   } else if (desk.id === "teacup" && !reducedMotion) {
@@ -1892,7 +1892,7 @@ export function drawHallVariety(ctx, hall, originX, originY, t, nowMs, reducedMo
   );
 }
 
-/** Tile-space coordinates for a hall's lightweight live overlays (9 FPS flames, active machines, garden petals). */
+/** Tile-space coordinates for a hall's lightweight live overlays (8 FPS flames, active machines, garden petals). */
 export function hallLiveSpecs(hall) {
   if (!hall?.plan) return null;
   if (hall._liveSpec && hall._liveSpec.sig === hall.planSig && hall._liveSpec.bx === hall.bounds.x) return hall._liveSpec;
@@ -1911,8 +1911,8 @@ export function hallLiveSpecs(hall) {
   return hall._liveSpec;
 }
 
-/** Paint only lightweight live overlays (9 FPS Astra fire sprites, active machines, drifting petals); static furniture lives in StillMap. */
-export function drawRoomVarietyLive(ctx, r, crowd, nowMs) {
+/** Paint only lightweight live overlays (8 FPS Astra fire sprites, active machines, drifting petals); static furniture lives in StillMap. */
+export function drawRoomVarietyLive(ctx, r, crowd, nowMs, slowMs = nowMs) {
   const { world, tile: t, camX, camY, viewW, viewH, reducedMotion } = r;
   if (t < 16) return;
   const u = t / 16;
@@ -1936,7 +1936,7 @@ export function drawRoomVarietyLive(ctx, r, crowd, nowMs) {
     }
     if (lit && !reducedMotion && live.garden && live.garden.tree.petal) {
       // 2 gentle drifting blossom petals / water glints per lit hall
-      const g = live.garden, ts = nowMs * 0.001 + (g.seed % 11);
+      const g = live.garden, ts = slowMs * 0.001 + (g.seed % 11);
       const gx = bx + g.tx * t, gy = by + g.ty * t;
       const sz = Math.max(1, Math.round(2 * u));
       ctx.fillStyle = g.tree.petal;

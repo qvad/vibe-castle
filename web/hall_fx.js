@@ -98,7 +98,7 @@ export function rollTrain(id, home, lo, hi, top, nowMs, { defaultDir = 1, defaul
     s = { x: startX, v: 0, dir: saved?.dir || defaultDir, tool: saved?.tool || defaultTool, then: nowMs, parked: true };
     TRAINS.set(id, s);
   }
-  const dt = Math.min(0.1, Math.max(0, (nowMs - s.then) / 1000));
+  const dt = Math.min(0.16, Math.max(0, (nowMs - s.then) / 1000));
   s.then = nowMs;
   if (top <= 0) {
     // Smoothly brake and keep the cart parked right where it stopped (clamped to track bounds)
@@ -212,8 +212,8 @@ function drawMineCart(ctx, cx, cy, u, dir, style, { lead = false, moving = false
   if (moving && !reducedMotion) {
     if (style.kind === "gears") {
       ctx.fillStyle = failed ? PAL.yellow : style.accent;
-      ctx.fillRect(Math.round(cx + ((Math.floor(nowMs / 200) & 1) ? 4 : 5) * u), py, w2, w1);
-    } else if (style.kind === "coils" && (Math.floor(nowMs / 200) & 1)) {
+      ctx.fillRect(Math.round(cx + ((Math.floor(nowMs / 240) & 1) ? 4 : 5) * u), py, w2, w1);
+    } else if (style.kind === "coils" && (Math.floor(nowMs / 240) & 1)) {
       ctx.fillStyle = "#fff6c8";
       ctx.fillRect(Math.round(cx + 7 * u), Math.round(cy - u), w2, w2);
     }
@@ -729,10 +729,11 @@ export function drawLivingMines(ctx, r, nowMs) {
   }
 }
 
-/** Paint per-hall parked mine carts & coupled tool-themed trains BEFORE _drawDusk so dark mines dim naturally. */
+/** Paint per-hall parked mine carts & coupled tool-themed trains BEFORE _drawDusk so dark mines dim naturally. True if one of them rolls. */
 export function drawMineTrains(ctx, r, nowMs, wanted = () => true) {
   const { world, tile: t, camX, camY, viewW, viewH, reducedMotion } = r, u = t / 16;
   const inSight = (x, y, w = 2, h = 2) => (x + w) * t > camX && (y + h) * t > camY && x * t < camX + viewW && y * t < camY + viewH;
+  let rolls = false;
   for (const hall of world.halls.values()) {
     if (!wanted(hall)) continue;
     const railY = hall.bounds.y + 14;
@@ -772,6 +773,7 @@ export function drawMineTrains(ctx, r, nowMs, wanted = () => true) {
         ? { x: TRAINS.get(hall.id)?.x ?? home, v: 0, dir: TRAINS.get(hall.id)?.dir ?? idleDir, tool: TRAINS.get(hall.id)?.tool || idleTool }
         : rollTrain(hall.id, home, trackMin, Math.max(trackMin, trackMax - 1), 0, nowMs, { defaultDir: idleDir, defaultTool: idleTool });
       const moving = !reducedMotion && s.v > 0.05;
+      rolls ||= moving;
       const idleStyle = cartStyleFor(s.tool || idleTool);
       drawMineCart(ctx, s.x * t - camX, cy, u, s.dir, idleStyle, { lead: true, moving, nowMs, reducedMotion, dist: s.x });
     } else {
@@ -790,6 +792,7 @@ export function drawMineTrains(ctx, r, nowMs, wanted = () => true) {
         : rollTrain(hall.id, home, patMin, hi, topSpeed, nowMs, { defaultDir: leftSide ? 1 : -1, defaultTool: firstTool });
       s.tool = firstTool;
       const leftEdge = s.x, dir = s.dir, moving = !reducedMotion && s.v > 0.05;
+      rolls ||= !reducedMotion;
       if (cars.length > 1) {
         ctx.save();
         for (let i = 0; i < cars.length - 1; i++) {
@@ -809,6 +812,7 @@ export function drawMineTrains(ctx, r, nowMs, wanted = () => true) {
       });
     }
   }
+  return rolls;
 }
 
 /** Ornate Great Hall Portal Arch showing live status crystals for every linked T3 environment. */

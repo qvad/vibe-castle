@@ -19,8 +19,13 @@ const FLOOR_SPR = { corridor: "floor_corridor", great: "floor_great", dormitory:
 const IS_TV = typeof location !== "undefined" && (new URLSearchParams(location.search).has("tv") || /SmartTV|Web0S/i.test(globalThis.navigator?.userAgent || ""));
 const MOST_PIXELS = (IS_TV ? 8 : globalThis.navigator?.maxTouchPoints ? 16 : 60) * 1e6;   // of one picture: TVs, phones and tablets take no larger one
 const NIGHT = 0.5;   // how dark a hall is where nobody works
-const SCENE_MS = IS_TV ? 95 : 45;   // what stands still is kept for so long, and only what runs is painted in every frame
-const GLIDE_MS = IS_TV ? 140 : 45;   // the same behind a camera that glides: a TV needs 0.1 ms to copy a picture, but 3.5 ms if it has just been painted
+export const BEAT_MS = 120;   // the fires and the figures change their pose on this beat, or on each second, third or fourth
+const KEPT_MS = 45;          // what stands still is kept for so long, and only what runs is painted in every frame. A television keeps it for a beat
+const GLIDE_MS = IS_TV ? 140 : KEPT_MS;   // the same behind a camera that glides: a TV needs 0.1 ms to copy a picture, but 3.5 ms if it has just been painted
+const beatOf = ms => Math.floor(ms / BEAT_MS);
+
+/** A kept picture from then is too old by now. */
+const stale = (then, now) => now < then || (IS_TV ? beatOf(now) !== beatOf(then) : now - then >= KEPT_MS);
 const AHEAD = 256, LEAST = 32;   // pixels of the map that the kept pictures show beyond the screen while the camera moves: in its direction, and at least
 const REST_MS = 600;             // the camera rests if it has not moved for so long
 const STOCK_X = [3, 18, 33], STOCK_Y = [24, 14, 4];   // where the blocks lie on the rack, the lowest shelf first
@@ -61,6 +66,8 @@ export class TileDrawer {
     this._sheet = null;      // the sprites on a canvas
     this._screens = [];
     this._rolling = new Set();   // halls in full light: their trains are painted in every frame
+    this.trains = false;         // one of them rolls in sight
+    this._last = 0;              // when the last picture was painted
     img.addEventListener("load", () => { this.ready = true; });
     if (!img.src) img.src = "./gfx/sprites.png";
   }
@@ -301,18 +308,18 @@ export class TileDrawer {
 
   /** Everything behind the dwarves, without the trains that roll and the screens of the mines. */
   _background(ctx, r, crowd, nowMs, stand) {
-    const { world } = r;
+    const { world } = r, slowMs = IS_TV ? nowMs - nowMs % (2 * BEAT_MS) : nowMs;   // on a television all that only glows or drifts moves on each second beat, and between them only the fires are painted
     this._rolling.clear();
     for (const hall of world.halls.values()) if (crowd.halls.has(hall.id) && !this._dusk.get(slotOf(hall))) this._rolling.add(hall.id);
     this.still.show(ctx, r);
     drawSurfaceLive(ctx, this, r, nowMs);
     for (const d of this._shown.live) stand(d);
-    drawRoomVarietyLive(ctx, r, crowd, nowMs);
+    drawRoomVarietyLive(ctx, r, crowd, nowMs, slowMs);
     drawMineTrains(ctx, r, nowMs, hall => !this._rolling.has(hall.id));
     for (const d of this.over) if (d.hall && !crowd.halls.has(d.hall)) stand(d);
     this._drawDusk(ctx, r, crowd, nowMs);
-    drawHallSignals(ctx, r, crowd, nowMs, this.bake);
-    drawLivingMines(ctx, r, nowMs);
+    drawHallSignals(ctx, r, crowd, slowMs, this.bake);
+    drawLivingMines(ctx, r, slowMs);
     drawLinkedPortal(ctx, r, nowMs, this.bake);
     drawKegDrips(ctx, r, nowMs);
     drawEdges(ctx, this, r, crowd);
@@ -365,7 +372,7 @@ export class TileDrawer {
   /** The same, kept as one picture. Its fires and its water need fewer pictures a second than a dwarf who runs. */
   _sceneOf(r, view, area, crowd, nowMs, stand) {
     const s = this._scene ??= { then: -Infinity, ledger: new Ledger() }, { width, height } = r.ctx.canvas;
-    if (s.area === area && s.wide === width && s.high === height && nowMs >= s.then && nowMs - s.then < (view === r ? SCENE_MS : GLIDE_MS) && s.painted === this.painted) return s;
+    if (s.area === area && s.wide === width && s.high === height && !(view === r ? stale(s.then, nowMs) : nowMs < s.then || nowMs - s.then >= GLIDE_MS) && s.painted === this.painted) return s;
     if (s.painted !== this.painted || s.wide !== width || s.high !== height) s.then = -Infinity;
     const g = this._open(s, r, area, { alpha: false }), whole = !this._even || s.then === -Infinity;
     Object.assign(s, { then: nowMs, painted: this.painted, wide: width, high: height });
@@ -376,7 +383,7 @@ export class TileDrawer {
   }
 
   /** Someone in sight walks, falls or builds, so all that stands before the map is looked at in every frame. */
-  _hurry({ sim, world, builders }, inSight) {
+  hurry({ sim, builders }, inSight) {
     if (sim.flashes.length || sim.handoffs?.length || sim.merges?.length || sim.compactions?.length || sim.beams?.length) return true;
     if (builders && (builders.active.size || builders.masons.some(m => m.path.length && inSight(m.x, m.y)))) return true;
     for (const s of sim.stones) if (lift(s) !== 0) return true;
@@ -385,13 +392,14 @@ export class TileDrawer {
   }
 
   /**
-   * All that stands before the map, kept as one picture. While nobody hurries it is looked at less often, and not in the same frame as the one behind it, unless both are new.
+   * All that stands before the map, kept as one picture. While nobody hurries it is looked at less often, and not in the same frame as the one behind it if the next one follows soon.
    * While the camera glides it comes without the bubbles: those keep inside the screen, so they are painted in every frame.
    */
   _frontOf(r, view, area, nowMs, tools) {
     const f = this._front ??= { then: -Infinity, ledger: new Ledger() }, { width, height } = r.ctx.canvas;
-    const sig = `${this.painted}|${r.selectedId}|${r.hover?.unit?.id}|${width}|${height}`, age = nowMs - f.then;
-    if (f.area !== area || f.sig !== sig || age < 0 || age >= (this._scene.then === nowMs ? 2 * SCENE_MS : SCENE_MS) || this._hurry(r, tools.seen)) {
+    const sig = `${this.painted}|${r.selectedId}|${r.hover?.unit?.id}|${width}|${height}`;
+    const waits = this._scene.then === nowMs && nowMs - this._last < BEAT_MS / 2 && nowMs - f.then < 2 * BEAT_MS;
+    if (f.area !== area || f.sig !== sig || (!waits && stale(f.then, nowMs)) || this.hurry(r, tools.seen)) {
       const g = this._open(f, r, area), whole = !this._even || f.then === -Infinity;
       f.then = nowMs; f.sig = sig;
       this._foreground(g, view, nowMs, tools);
@@ -475,7 +483,7 @@ export class TileDrawer {
     // The pieces that move, without those which the halls with a plan paint in their own way
     this._shown ??= { live: this.live.filter(d => !(d.hall && REPLACED_HALL_SPRITES.has(d.spr) && world.halls.get(d.hall)?.plan)) };
 
-    const anim = reducedMotion ? 0 : Math.floor(nowMs / 380);
+    const anim = reducedMotion ? 0 : Math.floor(nowMs / 360);
     const fast = reducedMotion ? 0 : Math.floor(nowMs / 240);
     const crowd = census(world, sim);
     const seen = sightOf(r), inSight = view === r ? seen : sightOf(view);   // by the screen, and by the kept pictures
@@ -502,7 +510,7 @@ export class TileDrawer {
       ctx.fillRect(0, 0, viewW, viewH);
       this._background(ctx, r, crowd, nowMs, d => stand(d));
     }
-    drawMineTrains(ctx, r, nowMs, hall => this._rolling.has(hall.id));
+    this.trains = drawMineTrains(ctx, r, nowMs, hall => this._rolling.has(hall.id));
     const tools = { crowd, fast, inSight, seen, lit, stand };
     if (area) this._copy(ctx, this._frontOf(r, view, area, nowMs, tools), r);
     else this._foreground(ctx, r, nowMs, tools);
@@ -518,6 +526,7 @@ export class TileDrawer {
     }
     ctx.globalAlpha = 1;
     this._prevCrowd = crowd;
+    this._last = nowMs;
     this.bake.flush();
     return true;
   }

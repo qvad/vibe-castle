@@ -1643,6 +1643,11 @@ def repaint(g):
 
 def tv(g):
     """Wall display, remote keys, persistent focus and pointer coordinates."""
+    fresh = g.page(960, 540, query="?tv")
+    check(dbg(fresh)["sound"] == "off", "TV sound defaults to off")
+    fresh.keyboard.press("m")
+    check(dbg(fresh)["sound"] == "all", "TV sound can be turned on")
+    fresh.context.close()
     p = g.page(1920, 1080, device_scale_factor=2, query="?tv&quiet")
     state = dbg(p)
     check(state["calm"] and state["sound"] == "off" and "OK" in text(p).upper(), "starts calm with the remote hint")

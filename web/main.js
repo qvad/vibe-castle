@@ -2,7 +2,7 @@ import { tv, quiet, installTV } from "./tv.js";
 import { World } from "./world.js";
 import { Simulation } from "./sim.js";
 import { Renderer } from "./render.js";
-import { sightOf } from "./draw_tiles.js";
+import { BEAT_MS, sightOf } from "./draw_tiles.js";
 import { FeedClient } from "./feed.js";
 import { Screens } from "./screens.js";
 import { Sound } from "./sound.js";
@@ -22,7 +22,7 @@ const sim = new Simulation(world);
 const numbers = new UnitNumbers();
 const renderer = new Renderer(canvas, world, sim);
 renderer.numbers = numbers;
-const sound = new Sound(renderer, sim, tv ? "all" : "off", quiet);
+const sound = new Sound(renderer, sim, "off", quiet);
 const calm = new Calm(world, sim, renderer);
 sim.onCue = (...what) => sound.cue(...what);
 
@@ -344,27 +344,25 @@ function pastDay(day) {
 
 window.addEventListener("resize", () => { renderer.resize(); if (!calm.on) ui.render(true); });
 
-/** Something runs or flies about, so the picture has to change as often as it can. */
+const TV_MS = 48;   // between two pictures of a television while something in sight moves. While nothing does, it draws one for each beat of the fires
+
+/** Something in sight runs or flies about, so the picture has to change as often as it can. */
 function lively() {
-  if (calm.glide || renderer.builders?.active.size || sim.particles.length || sim.flashes.length
-      || sim.handoffs?.length || sim.merges?.length || sim.compactions?.length || sim.beams?.length) return true;
-  for (const u of sim.activeUnits.values()) if (u.path.length) return true;
   const inSight = sightOf(renderer);
-  if (renderer.builders?.masons.some(m => m.path.length && inSight(m.x, m.y))) return true;
-  for (const c of world.terminals.all) if (c.state === "run") return tv;
-  return false;
+  return Boolean(calm.glide) || (tv && renderer.tileDrawer.trains) || sim.particles.some(p => inSight(p.x, p.y)) || renderer.tileDrawer.hurry(renderer, inSight);
 }
+
+const cameraMoved = () => { const { camX, camY, tile } = renderer; return camX !== lastCam.camX || camY !== lastCam.camY || tile !== lastCam.tile; };
 
 /** So many ms lie between two pictures. Where the camera or a dwarf moves, a desk gets all that its screen can show. */
 function stepMs() {
-  if (tv) return lively() ? 48 : 80;
-  const { camX, camY, tile } = renderer, moved = camX !== lastCam.camX || camY !== lastCam.camY || tile !== lastCam.tile;
-  return moved || lively() ? 15 : 30;
+  const moves = cameraMoved() || lively();
+  return tv ? moves ? TV_MS : BEAT_MS - lastDrawTs % BEAT_MS : moves ? 15 : 30;
 }
 
 /** The next frame. A television is asked for one only when it is due, so it can rest in between. */
 function nextFrame(wait) {
-  if (wait > 20) setTimeout(requestAnimationFrame, wait - 10, loop);
+  if (wait > 20) setTimeout(requestAnimationFrame, wait - 4, loop);
   else requestAnimationFrame(loop);
 }
 
@@ -375,7 +373,7 @@ function loop(ts) {
     return nextFrame(tv ? due : 0);
   }
   nextFrame(tv ? step : 0);
-  const dtSec = Math.min(0.12, Math.max(0, (ts - lastUpdateTs) / 1000));
+  const dtSec = Math.min(0.16, Math.max(0, (ts - lastUpdateTs) / 1000));
   lastUpdateTs = ts; lastDrawTs = ts;
   lastCam = { camX: renderer.camX, camY: renderer.camY, tile: renderer.tile };
 

@@ -334,7 +334,7 @@ export function drawWorksTiles(ctx, drawer, r, nowMs) {
   }
   if (view?.gpus.some(g => g.load > .05)) for (const x of CHIMNEYS) {
     for (let i = 0; i < 3; i++) {
-      const dy = 1 + ((reducedMotion ? 0 : Math.floor(nowMs / 145)) + x + i * 6) % 18;
+      const dy = 1 + ((reducedMotion ? 0 : Math.floor(nowMs / 120)) + x + i * 6) % 18;
       ctx.fillStyle = i % 2 ? "#8595a1" : "#4e4a4e";
       ctx.globalAlpha = .85 - dy * .035;
       ctx.fillRect(x * t - camX + (6 - Math.floor(dy / 3)) * u, 3 * t - camY - dy * u, (4 + i) * u, 3 * u);
@@ -353,7 +353,7 @@ export function drawWorksTiles(ctx, drawer, r, nowMs) {
     ctx.fillRect(cx, fy, cw, Math.max(1, Math.round(fillH * 0.55)));
     ctx.fillStyle = "#6dc2ca";
     ctx.fillRect(cx, fy, cw, Math.max(1, Math.round(u * 2)));
-    const wave = reducedMotion ? 0 : Math.floor(nowMs / 520) % 4;
+    const wave = reducedMotion ? 0 : Math.floor(nowMs / 480) % 4;
     ctx.fillStyle = "#deeed6";
     for (let k = 0; k < 3; k++) {
       ctx.fillRect(cx + Math.round((6 + ((k * 30 + wave * 6) % 82)) * u), fy, Math.max(2, Math.round(6 * u)), Math.max(1, Math.round(u)));
@@ -467,7 +467,7 @@ export function drawWorksText(ctx, drawer, r, nowMs) {
   stepWorksAnim(animState, view, nowMs, reducedMotion);
 
   if (view?.gpus.some(g => g.load > .05)) for (const x of CHIMNEYS) {
-    cell(x, 2, "black", "gray", reducedMotion || Math.floor(nowMs / 500) % 2 ? G.TICK : G.COMMA);
+    cell(x, 2, "black", "gray", reducedMotion || Math.floor(nowMs / 480) % 2 ? G.TICK : G.COMMA);
   }
 
   // 1. Mill wheel (3x3 CP437 rotating spokes) + axle connecting into the house

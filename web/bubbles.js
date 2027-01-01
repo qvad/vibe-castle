@@ -170,7 +170,7 @@ function places(r, items, bodies, signs) {
 export function drawBubbles(ctx, drawer, r, nowMs, { items, bodies }, text) {
   const plates = platesOf(r), placed = places(r, items, bodies, [...collectSignBoxes(r), ...plates]);
   r.lastBubbles = placed.map(({ u, num, kind, label, size, x, y, w, h, ax, ay }) => ({ id: u.id, num, kind, label, size, x, y, w, h, ax, ay }));
-  const lit = r.reducedMotion || Math.floor(nowMs / 420) % 2 === 0;
+  const lit = r.reducedMotion || Math.floor(nowMs / 480) % 2 === 0;
   ctx.globalAlpha = 1;
   ctx.font = "16px Fort, monospace";
   ctx.textBaseline = "middle";

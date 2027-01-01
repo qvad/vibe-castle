@@ -126,7 +126,7 @@ export function drawMasonSprite(ctx, m, r, nowMs) {
   } else {
     // Subtle relaxed idle breathing / glancing while they wait
     pose = ((Math.floor((nowMs + m.id * 900) / 1400)) & 1);
-    if (m.home?.bench) pose = Math.floor(nowMs / 190) % 16 < 6 ? 8 + (Math.floor(nowMs / 190) & 1) : 8;   // three taps, then a look at it
+    if (m.home?.bench) pose = Math.floor(nowMs / 240) % 16 < 6 ? 8 + (Math.floor(nowMs / 240) & 1) : 8;   // three taps, then a look at it
   }
   const atlas = masonAtlasFor(t);
   const cell = atlas.height >> 2, sz = Math.max(16, Math.round(t)), pad = (cell - sz) / 2 * t / sz;
