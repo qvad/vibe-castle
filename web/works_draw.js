@@ -1,4 +1,5 @@
 // Live drawing of the works beside the brook in both graphics and text looks.
+import { whenLost } from "./bake.js";
 import { G, PAL } from "./palette.js";
 import { healthLine, healthView } from "./health.js";
 import { nextTask, textBoard } from "./surface.js";
@@ -7,6 +8,7 @@ import { CHIMNEYS, MILL_WHEEL, SMELTER, createWorksAnim, smelterSlots, stepWorks
 const WHEEL_FRAMES = 48;
 const animState = createWorksAnim();
 let wheelStrip = null;
+whenLost(() => { wheelStrip = null; });
 
 // Pre-bake crisp 48x48 DB16 water-wheel frames once so per-frame cost is one drawImage.
 function getWheelStrip() {
@@ -122,7 +124,50 @@ function visible({ tile, camX, camY, viewW }) {
   return 83 * tile > camX && 45 * tile < camX + viewW && 10 * tile > camY;
 }
 
-const BOARD_CACHE = new Map();
+const BOARD_WIDTHS = new Map();
+
+/** What fits on a board of so many pixels, and how wide that is. */
+function fitBoard(ctx, parts, fs, max) {
+  ctx.font = fs + "px Fort, monospace";
+  const width = (s, picture) => picture ? fs : ctx.measureText(s).width;
+  let text = parts.map(([s]) => s).join("");
+  if (width(text) > max && !parts.some(p => p[2])) {
+    while (text.length && width(text + "…") > max) text = text.slice(0, -1);
+    parts = [[text + "…", parts[0][1]]];
+  }
+  const widths = parts.map(([s, , picture]) => width(s, picture));
+  return { parts, widths, tw: Math.round(widths.reduce((sum, w) => sum + w, 0)) };
+}
+
+/** A board whose left upper corner is at lx, py. */
+function paintBoard(ctx, drawer, { parts, widths, w }, lx, py, u, fs, beam) {
+  ctx.font = fs + "px Fort, monospace";
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "left";
+  if (beam) {
+    ctx.fillStyle = "#140c1c"; ctx.fillRect(lx - 2 * u, py - 2 * u, w + 4 * u, 5 * u);
+    ctx.fillStyle = "#854c30"; ctx.fillRect(lx - u, py - u, w + 2 * u, 2 * u);
+  }
+  ctx.fillStyle = "#140c1c"; ctx.fillRect(lx, py, w, fs);
+  ctx.fillStyle = "#854c30";
+  for (const sy of [py, py + fs - u]) ctx.fillRect(lx + u, sy, w - 2 * u, u);
+  for (const sx of [lx + u, lx + w - 4 * u]) {
+    ctx.fillRect(sx, py, 3 * u, fs);
+    ctx.fillStyle = "#140c1c"; ctx.fillRect(sx, py - 2 * u, 3 * u, 6 * u);
+    ctx.fillStyle = "#8595a1"; ctx.fillRect(sx + u, py - u, u, 4 * u);
+    ctx.fillStyle = "#d2aa99"; ctx.fillRect(sx + u, py + fs - 4 * u, u, u);
+    ctx.fillStyle = "#854c30";
+  }
+  let sx = lx + 6 * u;
+  parts.forEach(([s, col, picture], i) => {
+    ctx.fillStyle = PAL[col];
+    if (picture) drawer.big(ctx, picture, 0, sx, py, fs / 16);
+    else ctx.fillText(s, sx, py + fs / 2 + fs / 16);
+    sx += widths[i];
+  });
+}
+
+const fontReady = () => typeof document === "undefined" || !document.fonts || document.fonts.status === "loaded";
 
 // Leave room for a hook at either end, including at the smallest zoom.
 // A part of a board is [text, colour], or [glyph, colour, sprite] for a picture.
@@ -132,92 +177,35 @@ export function drawBoard(ctx, drawer, r, x, y, span, parts) {
   const cx = x * t - camX, top = y * t - camY + Math.floor((t - fs) / 2);
   if (cx + span * t / 2 < 0 || cx - span * t / 2 > viewW || top + fs < 0) return;
 
-  // Cache steady-state boards (t >= 16, <=2 parts, sprites & pixel font loaded) as tiny bitmaps -> 1 drawImage instead of ~15 calls/sign
-  const fontReady = typeof document === "undefined" || !document.fonts || document.fonts.status === "loaded";
-  const cacheable = u > 0 && drawer.ready && fontReady && parts.length <= 2 && typeof document !== "undefined";
-  const beam = y === 6 ? 1 : 0;
-  let key = "";
-  if (cacheable) {
-    key = `${t}|${span}|${beam}|${u ? 0 : viewW}`;
-    for (const p of parts) key += `|${p[0]}:${p[1]}:${p[2] || ""}`;
-    const hit = BOARD_CACHE.get(key);
-    if (hit) {
-      ctx.drawImage(hit.canvas, Math.round(cx - hit.w / 2) - hit.padX, top - hit.padY);
-      return;
+  const keep = u > 0 && drawer.ready && fontReady(), max = u ? span * t - 12 * u : viewW;   // seen from far away, a board is as wide as its words
+  let key = `board|${t}|${span}|${y === 6 ? 1 : 0}`;
+  for (const p of parts) key += `|${p[0]}:${p[1]}:${p[2] || ""}`;
+  let fit = keep ? BOARD_WIDTHS.get(key) : null;
+  if (!fit) {
+    ctx.save();
+    fit = fitBoard(ctx, parts, fs, max);
+    ctx.restore();
+    fit.w = fit.tw + 12 * u;
+    if (keep) {
+      if (BOARD_WIDTHS.size >= 256) BOARD_WIDTHS.clear();
+      BOARD_WIDTHS.set(key, fit);
     }
   }
-
-  const paintInto = (target, left, py) => {
-    target.font = fs + "px Fort, monospace";
-    target.textBaseline = "middle";
-    target.textAlign = "left";
-    const max = u ? span * t - 12 * u : viewW;   // seen from far away, a board is as wide as its words
-    const width = (s, picture) => picture ? fs : target.measureText(s).width;
-    let drawParts = parts;
-    let text = drawParts.map(([s]) => s).join("");
-    if (width(text) > max && !drawParts.some(p => p[2])) {
-      while (text.length && width(text + "…") > max) text = text.slice(0, -1);
-      drawParts = [[text + "…", drawParts[0][1]]];
-    }
-    const tw = Math.round(drawParts.reduce((sum, [s, , picture]) => sum + width(s, picture), 0)), w = tw + 12 * u;
-    const lx = left === null ? Math.round(cx - w / 2) : left;
-    if (beam && w > 9 * t) {
-      target.fillStyle = "#140c1c"; target.fillRect(lx - 2 * u, py - 2 * u, w + 4 * u, 5 * u);
-      target.fillStyle = "#854c30"; target.fillRect(lx - u, py - u, w + 2 * u, 2 * u);
-    }
-    target.fillStyle = "#140c1c"; target.fillRect(lx, py, w, fs);
-    target.fillStyle = "#854c30";
-    for (const sy of [py, py + fs - u]) target.fillRect(lx + u, sy, w - 2 * u, u);
-    for (const sx of [lx + u, lx + w - 4 * u]) {
-      target.fillRect(sx, py, 3 * u, fs);
-      target.fillStyle = "#140c1c"; target.fillRect(sx, py - 2 * u, 3 * u, 6 * u);
-      target.fillStyle = "#8595a1"; target.fillRect(sx + u, py - u, u, 4 * u);
-      target.fillStyle = "#d2aa99"; target.fillRect(sx + u, py + fs - 4 * u, u, u);
-      target.fillStyle = "#854c30";
-    }
-    let sx = lx + 6 * u;
-    for (const [s, col, picture] of drawParts) {
-      target.fillStyle = PAL[col];
-      if (picture) drawer.big(target, picture, 0, sx, py, fs / 16);
-      else target.fillText(s, sx, py + fs / 2 + fs / 16);
-      sx += width(s, picture);
-    }
-    return w;
-  };
-
-  if (cacheable) {
-    // Measure first using ctx so cached canvas has exact dimensions
-    ctx.save();
-    ctx.font = fs + "px Fort, monospace";
-    const max = u ? span * t - 12 * u : viewW;
-    const width = (s, picture) => picture ? fs : ctx.measureText(s).width;
-    let drawParts = parts;
-    let text = drawParts.map(([s]) => s).join("");
-    if (width(text) > max && !drawParts.some(p => p[2])) {
-      while (text.length && width(text + "…") > max) text = text.slice(0, -1);
-      drawParts = [[text + "…", drawParts[0][1]]];
-    }
-    const tw = Math.round(drawParts.reduce((sum, [s, , picture]) => sum + width(s, picture), 0)), w = tw + 12 * u;
-    ctx.restore();
-    const padX = 2 * u, padY = 2 * u;
-    const c = document.createElement("canvas");
-    c.width = Math.max(1, w + padX * 2);
-    c.height = Math.max(1, fs + padY);
-    const bctx = c.getContext("2d");
-    bctx.imageSmoothingEnabled = false;
-    paintInto(bctx, padX, padY);
-    if (BOARD_CACHE.size >= 128) BOARD_CACHE.clear();
-    BOARD_CACHE.set(key, { canvas: c, w, padX, padY });
-    ctx.drawImage(c, Math.round(cx - w / 2) - padX, top - padY);
+  const { w } = fit, lx = Math.round(cx - w / 2), py = Math.round(top), beam = y === 6 && w > 9 * t;
+  if (keep && drawer.bake) {
+    if (!drawer.bake.put(ctx, key, lx, py)) drawer.bake.make(ctx, key, lx, py, -2 * u, -2 * u, w + 4 * u, fs + 2 * u, g => {
+      g.save();
+      paintBoard(g, drawer, fit, 0, 0, u, fs, beam);
+      g.restore();
+    }, true);
     return;
   }
-
   ctx.save();
-  paintInto(ctx, null, top);
+  paintBoard(ctx, drawer, fit, lx, top, u, fs, beam);
   ctx.restore();
 }
 
-function drawMagmaGfx(ctx, px, py, w, h, magma, u) {
+function magmaCase(ctx, px, py, w, h, u) {
   const pad = u * 3;
   ctx.fillStyle = "#140c1c";
   ctx.fillRect(px, py, w, h);
@@ -226,6 +214,10 @@ function drawMagmaGfx(ctx, px, py, w, h, magma, u) {
   ctx.fillRect(px + w - pad, py, pad, h);
   ctx.fillRect(px, py, w, pad);
   ctx.fillRect(px, py + h - pad, w, pad);
+}
+
+function drawMagmaGfx(ctx, px, py, w, h, magma, u) {
+  const pad = u * 3;
   const iw = Math.max(2, w - pad * 2), ih = Math.max(2, h - pad * 2);
   const fillH = Math.round(magma * ih);
   if (fillH <= 0) return;
@@ -240,7 +232,7 @@ function drawMagmaGfx(ctx, px, py, w, h, magma, u) {
   ctx.fillRect(px + pad, fy, iw, crestH);
 }
 
-function drawMouthGfx(ctx, px, py, w, h, card, glow, u, breath) {
+function mouthFrame(ctx, px, py, w, h, u) {
   ctx.fillStyle = "#140c1c";
   ctx.fillRect(px, py, w, h);
   const border = 3 * u;
@@ -252,7 +244,32 @@ function drawMouthGfx(ctx, px, py, w, h, card, glow, u, breath) {
     ctx.fillStyle = "#757161";
     for (const x of [px, px + w - border]) ctx.fillRect(x, py + j, border, 6 * u);
   }
-  const ix = px + border, iy = py + border, iw = Math.max(2, w - border * 2), ih = Math.max(2, h - border * 2);
+}
+
+const burns = (card, glow) => !card.asleep && card.load != null && glow > 0.01;
+
+/** What lies over the fire: the grate, and the round corners above it. */
+function mouthGrate(ctx, px, py, w, h, u, fire) {
+  const border = 3 * u, ix = px + border, iy = py + border, iw = Math.max(2, w - border * 2), ih = Math.max(2, h - border * 2);
+  // Iron grate bars along the bottom hearth sill when wide enough
+  if (fire && iw >= 10) {
+    ctx.fillStyle = "#140c1c";
+    const barH = Math.max(2, Math.round(ih * 0.22));
+    for (let gx = ix + 2 * u; gx < ix + iw - u; gx += 4 * u) {
+      ctx.fillRect(gx, iy + ih - barH, Math.max(1, Math.round(u)), barH);
+    }
+  }
+  for (let j = 0; j < 4; j++) {
+    const span = Math.min(Math.floor(iw / 4), (4 - j) * u * 2);
+    for (const x of [ix, ix + iw - span]) {
+      ctx.fillStyle = "#4e4a4e"; ctx.fillRect(x, iy + j * 2 * u, span, 2 * u);
+      ctx.fillStyle = "#757161"; ctx.fillRect(x, iy + j * 2 * u, span, u);
+    }
+  }
+}
+
+function drawMouthGfx(ctx, px, py, w, h, card, glow, u, breath) {
+  const border = 3 * u, ix = px + border, iy = py + border, iw = Math.max(2, w - border * 2), ih = Math.max(2, h - border * 2);
   if (card.asleep || card.load == null) {
     ctx.fillStyle = "#140c1c";
     ctx.fillRect(ix, iy, iw, ih);
@@ -284,25 +301,10 @@ function drawMouthGfx(ctx, px, py, w, h, card, glow, u, breath) {
         ctx.fillStyle = lerpGlow(g * (j % 2 ? .82 : .94));
         ctx.fillRect(fx, iy + Math.floor(ih * .65) - height, u * 2, height);
       }
-      // Iron grate bars along the bottom hearth sill when wide enough
-      if (iw >= 10) {
-        ctx.fillStyle = "#140c1c";
-        const barH = Math.max(2, Math.round(ih * 0.22));
-        for (let gx = ix + 2 * u; gx < ix + iw - u; gx += 4 * u) {
-          ctx.fillRect(gx, iy + ih - barH, Math.max(1, Math.round(u)), barH);
-        }
-      }
     } else {
       // Unlit embers at 0%
       ctx.fillStyle = "#2b1c26";
       ctx.fillRect(ix + Math.round(iw * 0.25), iy + Math.round(ih * 0.65), Math.max(2, Math.round(iw * 0.5)), Math.max(1, Math.round(u * 2)));
-    }
-  }
-  for (let j = 0; j < 4; j++) {
-    const span = Math.min(Math.floor(iw / 4), (4 - j) * u * 2);
-    for (const x of [ix, ix + iw - span]) {
-      ctx.fillStyle = "#4e4a4e"; ctx.fillRect(x, iy + j * 2 * u, span, 2 * u);
-      ctx.fillStyle = "#757161"; ctx.fillRect(x, iy + j * 2 * u, span, u);
     }
   }
 }
@@ -375,36 +377,38 @@ export function drawWorksTiles(ctx, drawer, r, nowMs) {
   // 3. Smelter hall: furnace mouths and magma gauges inside x=64..82, y=5..8.
   const gpus = view && view.gpus ? view.gpus : [];
   const layout = smelterSlots(gpus.length);
+  const hallX = Math.round(SMELTER.x * t - camX), hallY = Math.round(5 * t - camY), { bake } = drawer;
+  /** A picture of the whole smelter. paint(g) has its zero point at the upper left corner. */
+  const sheet = (key, paint) => {
+    if (!bake.put(ctx, key, hallX, hallY)) bake.make(ctx, key, hallX, hallY, 0, 0, SMELTER.w * t, 4 * t, paint);
+  };
   if (layout.shown === 0) {
     // Closed dark hall when 0 cards or offline/replay
-    for (let x = SMELTER.x; x < SMELTER.x + SMELTER.w; x++) {
-      const px = Math.round(x * t - camX);
-      drawer._spr(ctx, "smelter_pier", 0, px, Math.round(5 * t - camY), t);
-      drawer._spr(ctx, "smelter_shutter", 0, px, Math.round(6 * t - camY), t);
-      drawer._spr(ctx, "smelter_shutter", 0, px, Math.round(7 * t - camY), t);
-      drawer._spr(ctx, "smelter_pier", 0, px, Math.round(8 * t - camY), t);
-    }
-  } else {
-    const used = new Set();
-    layout.slots.forEach((s) => { for (let x = s.x; x < s.x + s.w; x++) used.add(x); });
-    for (let x = SMELTER.x; x < SMELTER.x + SMELTER.w; x++) {
-      if (used.has(x)) continue;
-      for (let y = 5; y <= 8; y++) drawer._spr(ctx, "smelter_pier", 0, Math.round(x * t - camX), Math.round(y * t - camY), t);
-    }
-    layout.slots.forEach((slot, i) => {
-      const card = gpus[i], animC = animState.cards[i] || { glow: 0, magma: 0 };
-      const bx = Math.round(slot.x * t - camX), by = Math.round(5 * t - camY);
-      const breath = reducedMotion ? 0 : Math.sin(nowMs / 480 + slot.x) * 0.04;
-      if (slot.w >= 2) {
-        const mw = (slot.w - 1) * t;
-        drawMouthGfx(ctx, bx, by, mw, 4 * t, card, animC.glow, u, breath);
-        drawMagmaGfx(ctx, bx + mw, by, t, 4 * t, animC.magma, u);
-      } else {
-        drawMouthGfx(ctx, bx, by, t, 2 * t, card, animC.glow, u, breath);
-        drawMagmaGfx(ctx, bx, by + 2 * t, t, 2 * t, animC.magma, u);
-      }
-      if (i && layout.slots[i - 1].x + layout.slots[i - 1].w === slot.x) { ctx.fillStyle = "#140c1c"; ctx.fillRect(bx - u, by, 2 * u, 4 * t); }   // no pier fits between them
+    sheet("smelter", g => {
+      for (let x = 0; x < SMELTER.w; x++) for (let y = 0; y < 4; y++) drawer._spr(g, y === 1 || y === 2 ? "smelter_shutter" : "smelter_pier", 0, x * t, y * t, t);
     });
+  } else {
+    const places = layout.slots.map(({ x, w }) => ({ x: (x - SMELTER.x) * t, w, mouth: w >= 2 ? (w - 1) * t : t, high: w >= 2 ? 4 * t : 2 * t }));
+    const fires = layout.slots.map((_, i) => burns(gpus[i], animState.cards[i]?.glow || 0) ? 1 : 0), cards = gpus.length;
+    sheet(`smelter|${cards}`, g => {
+      const used = new Set();
+      layout.slots.forEach((s) => { for (let x = s.x; x < s.x + s.w; x++) used.add(x - SMELTER.x); });
+      for (let x = 0; x < SMELTER.w; x++) if (!used.has(x)) for (let y = 0; y < 4; y++) drawer._spr(g, "smelter_pier", 0, x * t, y * t, t);
+      places.forEach(({ x, w, mouth, high }, i) => {
+        mouthFrame(g, x, 0, mouth, high, u);
+        if (w >= 2) magmaCase(g, x + mouth, 0, t, 4 * t, u);
+        else magmaCase(g, x, high, t, 2 * t, u);
+        if (i && layout.slots[i - 1].x + layout.slots[i - 1].w === layout.slots[i].x) { g.fillStyle = "#140c1c"; g.fillRect(x - u, 0, 2 * u, 4 * t); }   // no pier fits between them
+      });
+    });
+    places.forEach(({ x, w, mouth, high }, i) => {
+      const animC = animState.cards[i] || { glow: 0, magma: 0 }, bx = hallX + x;
+      const breath = reducedMotion ? 0 : Math.sin(nowMs / 480 + layout.slots[i].x) * 0.04;
+      drawMouthGfx(ctx, bx, hallY, mouth, high, gpus[i], animC.glow, u, breath);
+      if (w >= 2) drawMagmaGfx(ctx, bx + mouth, hallY, t, 4 * t, animC.magma, u);
+      else drawMagmaGfx(ctx, bx, hallY + high, t, 2 * t, animC.magma, u);
+    });
+    sheet(`grates|${cards}|${fires.join("")}`, g => places.forEach(({ x, mouth, high }, i) => mouthGrate(g, x, 0, mouth, high, u, fires[i])));
     if (layout.extra > 0) {
       const ex = Math.round(81 * t - camX), ey = Math.round(6 * t - camY);
       ctx.fillStyle = "#140c1c";

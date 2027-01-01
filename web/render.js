@@ -1,4 +1,5 @@
 import { G, PAL, PROVIDER_COLOR } from "./palette.js";
+import { forgetKept } from "./bake.js";
 import { TextDrawer } from "./draw_text.js";
 import { TileDrawer } from "./draw_tiles.js";
 import { Builders } from "./builders.js";
@@ -42,6 +43,13 @@ export class Renderer {
     this.textDrawer = new TextDrawer();
     this.tileDrawer = new TileDrawer();
     this.builders = new Builders();
+    // A browser may take back the memory of its graphics card, and then every kept picture is empty
+    canvas.addEventListener("contextrestored", () => {
+      forgetKept();
+      this.textDrawer = new TextDrawer();
+      this.tileDrawer = new TileDrawer(this.tileDrawer.img);
+      this._ovScale = 0;
+    });
 
     this.ovStatic = document.createElement("canvas");
     this.ovCtx = this.ovStatic.getContext("2d", { alpha: false });
@@ -237,12 +245,11 @@ export class Renderer {
     ctx.save();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.imageSmoothingEnabled = false;
-    ctx.fillStyle = PAL.black;
-    ctx.fillRect(0, 0, this.viewW, this.viewH);
-
     if (this.gfx && this.tileDrawer.ready) {
       this.tileDrawer.draw(ctx, this, nowMs);
     } else {
+      ctx.fillStyle = PAL.black;
+      ctx.fillRect(0, 0, this.viewW, this.viewH);
       this.textDrawer.draw(ctx, this, nowMs);
     }
     ctx.restore();
@@ -263,8 +270,8 @@ export class Renderer {
         let col = null;
         if (this.world.isRock[i]) col = "#12151c";
         else if (rk === "surface") col = this.world.glyph[i] === G.WATER ? PAL.dblue : "#1e3c26";
-        else if (rk === "corridor" || rk === "great" || rk === "dormitory" || rk === "infirmary") {
-          col = rk === "infirmary" ? "#3b1c1a" : rk === "dormitory" ? "#1b2c44" : "#2f343d";
+        else if (rk === "corridor" || rk === "great" || rk === "dormitory" || rk === "infirmary" || rk === "lodge") {
+          col = rk === "infirmary" ? "#3b1c1a" : rk === "lodge" ? "#3d2a1a" : rk === "dormitory" ? "#1b2c44" : "#2f343d";
         } else if (rk === "mine") col = "#22262e";
         else if (rp) {
           const hall = this.world.halls.get(rp);

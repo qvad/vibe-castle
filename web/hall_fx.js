@@ -1,4 +1,5 @@
 // Pictorial storytelling layers for halls, swarms, handoffs, cache warmth, plan candles, living mines and burn-rate kegs.
+import { whenLost } from "./bake.js";
 import { ELEMENTS } from "./fengshui.js";
 import { hashStr } from "./names.js";
 import { PAL, PROVIDER_COLOR } from "./palette.js";
@@ -297,7 +298,7 @@ function hashSimple(s) {
 }
 
 /** Per-hall live telemetry cues: PR heraldry & CI beacon, prompt-cache warmth aura, plan milestone candles, garden fireflies. */
-export function drawHallSignals(ctx, r, crowd, nowMs) {
+export function drawHallSignals(ctx, r, crowd, nowMs, bake) {
   const { world, sim, tile: t, camX, camY, viewW, viewH, reducedMotion } = r;
   const u = t / 16, tick = reducedMotion ? 0 : Math.floor(nowMs / 160);
   const inSight = (x, y, w = 2, h = 2) => (x + w) * t > camX && (y + h) * t > camY && x * t < camX + viewW && y * t < camY + viewH;
@@ -322,6 +323,7 @@ export function drawHallSignals(ctx, r, crowd, nowMs) {
     }
   }
 
+  const hour = new Date(sim.simTime).getHours();
   for (const hall of world.halls.values()) {
     const { id, bounds: b, side } = hall, left = side === "left";
     if (!inSight(b.x, b.y, b.w, b.h)) continue;
@@ -376,27 +378,29 @@ export function drawHallSignals(ctx, r, crowd, nowMs) {
       const actShown = active > 0 && doneShown < shown ? 1 : 0;
       const span = shown * 5 * u;
       const startX = Math.round((hall.deskBox.x + 1.5) * t - camX - span / 2);
-      const py = Math.round((b.y + 3.45) * t - camY);
-      ctx.fillStyle = "#140c1c";
-      ctx.fillRect(startX - Math.round(2 * u), py - Math.round(u), Math.round(span + 3 * u), Math.max(3, Math.round(5 * u)));
-      for (let i = 0; i < shown; i++) {
-        const cx = startX + Math.round(i * 5 * u);
-        if (i < doneShown) {
-          ctx.fillStyle = PAL.green;
-          ctx.fillRect(cx, py, Math.max(2, Math.round(3 * u)), Math.max(2, Math.round(3 * u)));
-        } else if (i < doneShown + actShown) {
-          const fl = (tick + i) & 1;
-          ctx.fillStyle = fl ? PAL.yellow : PAL.orange;
-          ctx.fillRect(cx, py - (fl ? Math.round(u) : 0), Math.max(2, Math.round(3 * u)), Math.max(2, Math.round((fl ? 4 : 3) * u)));
-        } else {
-          ctx.fillStyle = PAL.dgray;
-          ctx.fillRect(cx, py + Math.round(u), Math.max(2, Math.round(3 * u)), Math.max(1, Math.round(2 * u)));
+      const py = Math.round((b.y + 3.45) * t - camY), fl = (tick + doneShown) & 1;   // only the candle after the finished ones flickers
+      const paint = g => {
+        g.fillStyle = "#140c1c";
+        g.fillRect(-Math.round(2 * u), -Math.round(u), Math.round(span + 3 * u), Math.max(3, Math.round(5 * u)));
+        for (let i = 0; i < shown; i++) {
+          const cx = Math.round(i * 5 * u);
+          if (i < doneShown) {
+            g.fillStyle = PAL.green;
+            g.fillRect(cx, 0, Math.max(2, Math.round(3 * u)), Math.max(2, Math.round(3 * u)));
+          } else if (i < doneShown + actShown) {
+            g.fillStyle = fl ? PAL.yellow : PAL.orange;
+            g.fillRect(cx, fl ? -Math.round(u) : 0, Math.max(2, Math.round(3 * u)), Math.max(2, Math.round((fl ? 4 : 3) * u)));
+          } else {
+            g.fillStyle = PAL.dgray;
+            g.fillRect(cx, Math.round(u), Math.max(2, Math.round(3 * u)), Math.max(1, Math.round(2 * u)));
+          }
         }
-      }
+      };
+      const key = `candles|${shown}|${doneShown}|${actShown ? 1 + fl : 0}`, edge = Math.ceil(2 * u);
+      if (!bake.put(ctx, key, startX, py)) bake.make(ctx, key, startX, py, -edge, -edge, Math.ceil(span + 3 * u) + 2 * edge, Math.ceil(8 * u) + edge, paint);
     }
 
     // 4. Gentle Fireflies in the Hall Garden when sleeping or quiet at night
-    const hour = new Date(sim.simTime).getHours();
     const sleepy = hallSleep.get(id) || (hour >= 20 || hour < 6 ? 1 : 0);
     if (sleepy && !reducedMotion && hall.gardenBox) {
       const gx = hall.gardenBox.x * t - camX, gy = hall.gardenBox.y * t - camY;
@@ -405,50 +409,73 @@ export function drawHallSignals(ctx, r, crowd, nowMs) {
         const a = nowMs * 0.0012 + j * 2.3 + hall.plan.seed % 7;
         const fx = gx + (24 + 17 * Math.cos(a)) * u;
         const fy = gy + (22 + 14 * Math.sin(a * 1.6)) * u;
-        ctx.fillStyle = "#ffdf5538";
-        ctx.fillRect(Math.round(fx - u), Math.round(fy - u), Math.max(2, Math.round(4 * u)), Math.max(2, Math.round(4 * u)));
-        ctx.fillStyle = ((tick + j) % 5 < 3) ? "#ffef9b" : PAL.orange;
-        ctx.fillRect(Math.round(fx), Math.round(fy), Math.max(1, Math.round(2 * u)), Math.max(1, Math.round(2 * u)));
+        const bright = (tick + j) % 5 < 3, px = Math.round(fx), py = Math.round(fy), lx = Math.round(fx - u) - px, ly = Math.round(fy - u) - py;
+        const key = `firefly|${bright ? 1 : 0}|${lx}|${ly}`, wide = Math.max(2, Math.round(4 * u)), dot = Math.max(1, Math.round(2 * u));
+        if (!bake.put(ctx, key, px, py)) bake.make(ctx, key, px, py, lx, ly, wide - lx, wide - ly, g => {
+          g.fillStyle = "#ffdf5538";
+          g.fillRect(lx, ly, wide, wide);
+          g.fillStyle = bright ? "#ffef9b" : PAL.orange;
+          g.fillRect(0, 0, dot, dot);
+        });
       }
     }
   }
 }
 
+const PR_BEACON_CACHE = new Map();
+whenLost(() => { PR_BEACON_CACHE.clear(); CART_SPRITE_CACHE.clear(); });
+
+const prCloth = pr => pr.state === "merged" ? "#b46be8"
+  : pr.draft ? "#9aa2ac"
+  : pr.checks === "fail" || pr.merge === "conflict" ? PAL.red
+  : pr.checks === "pass" ? PAL.green
+  : PAL.orange;
+
 function drawPrBeacon(ctx, px, py, u, pr, nowMs, reducedMotion) {
-  const f = (dx, dy, w, h, col) => { ctx.fillStyle = col; ctx.fillRect(Math.round(px + dx * u), Math.round(py + dy * u), Math.max(1, Math.round(w * u)), Math.max(1, Math.round(h * u))); };
-  const pulse = reducedMotion ? 1 : 0.65 + 0.35 * Math.sin(nowMs / 240);
-  // Pole & pedestal
-  f(5, 0, 2, 13, "#140c1c");
-  f(5, 1, 1, 11, "#8595a1");
-  // Heraldic pennant cloth
-  const cloth = pr.state === "merged" ? "#b46be8"
-    : pr.draft ? "#9aa2ac"
-    : pr.checks === "fail" || pr.merge === "conflict" ? PAL.red
-    : pr.checks === "pass" ? PAL.green
-    : PAL.orange;
-  f(1, 2, 10, 8, "#140c1c");
-  f(2, 3, 8, 6, cloth);
-  f(3, 9, 6, 2, cloth);
-  f(5, 11, 2, 1, "#140c1c");
-  // CI Crystal core
-  const core = pr.state === "merged" ? "#fff3b5"
-    : pr.draft ? "#ebe6dc"
-    : pr.checks === "fail" || pr.merge === "conflict" ? "#ff9b8c"
-    : pr.checks === "pass" ? "#deeed6"
-    : PAL.yellow;
-  ctx.save();
-  ctx.globalAlpha = pr.checks === "pending" ? pulse : 0.95;
-  f(4, 4, 4, 4, core);
-  ctx.restore();
-  // Golden approval crown pip above pennant
-  if (pr.review === "approved" || pr.state === "merged") {
-    f(3, 0, 6, 2, PAL.yellow);
-    f(4, -1, 1, 1, "#fff3b5");
-    f(7, -1, 1, 1, "#fff3b5");
-  } else if (pr.checks === "fail" || pr.merge === "conflict") {
-    // Cracked red cross
-    f(4, 5, 4, 1, "#140c1c");
-    f(5, 4, 2, 4, "#140c1c");
+  const t = Math.max(16, Math.round(u * 16));
+  const key = `${pr.state}|${pr.draft ? 1 : 0}|${pr.checks || ""}|${pr.merge || ""}|${pr.review || ""}|${t}`;
+  let spr = PR_BEACON_CACHE.get(key);
+  if (!spr && typeof document !== "undefined") {
+    if (PR_BEACON_CACHE.size > 64) PR_BEACON_CACHE.clear();
+    const su = t / 16;
+    spr = document.createElement("canvas");
+    spr.width = Math.round(12 * su);
+    spr.height = Math.round(15 * su);
+    const g = spr.getContext("2d");
+    g.imageSmoothingEnabled = false;
+    const f = (dx, dy, w, h, col) => { g.fillStyle = col; g.fillRect(Math.round(dx * su), Math.round((dy + 1) * su), Math.max(1, Math.round(w * su)), Math.max(1, Math.round(h * su))); };
+    f(5, 0, 2, 13, "#140c1c");
+    f(5, 1, 1, 11, "#8595a1");
+    const cloth = prCloth(pr);
+    f(1, 2, 10, 8, "#140c1c");
+    f(2, 3, 8, 6, cloth);
+    f(3, 9, 6, 2, cloth);
+    f(5, 11, 2, 1, "#140c1c");
+    const core = pr.state === "merged" ? "#fff3b5"
+      : pr.draft ? "#ebe6dc"
+      : pr.checks === "fail" || pr.merge === "conflict" ? "#ff9b8c"
+      : pr.checks === "pass" ? "#deeed6"
+      : PAL.yellow;
+    f(4, 4, 4, 4, core);
+    if (pr.review === "approved" || pr.state === "merged") {
+      f(3, 0, 6, 2, PAL.yellow);
+      f(4, -1, 1, 1, "#fff3b5");
+      f(7, -1, 1, 1, "#fff3b5");
+    } else if (pr.checks === "fail" || pr.merge === "conflict") {
+      f(4, 5, 4, 1, "#140c1c");
+      f(5, 4, 2, 4, "#140c1c");
+    }
+    PR_BEACON_CACHE.set(key, spr);
+  }
+  if (spr) {
+    ctx.drawImage(spr, Math.round(px), Math.round(py - u), Math.round(12 * u), Math.round(15 * u));
+    // While the checks run, the crystal pulses: the cloth shows through it. A conflict keeps its cross.
+    if (pr.checks === "pending" && pr.merge !== "conflict" && !reducedMotion) {
+      ctx.globalAlpha = 0.35 - 0.35 * Math.sin(nowMs / 240);
+      ctx.fillStyle = prCloth(pr);
+      ctx.fillRect(Math.round(px + 4 * u), Math.round(py + 4 * u), Math.max(1, Math.round(4 * u)), Math.max(1, Math.round(4 * u)));
+      ctx.globalAlpha = 1;
+    }
   }
 }
 
@@ -703,10 +730,11 @@ export function drawLivingMines(ctx, r, nowMs) {
 }
 
 /** Paint per-hall parked mine carts & coupled tool-themed trains BEFORE _drawDusk so dark mines dim naturally. */
-export function drawMineTrains(ctx, r, nowMs) {
+export function drawMineTrains(ctx, r, nowMs, wanted = () => true) {
   const { world, tile: t, camX, camY, viewW, viewH, reducedMotion } = r, u = t / 16;
   const inSight = (x, y, w = 2, h = 2) => (x + w) * t > camX && (y + h) * t > camY && x * t < camX + viewW && y * t < camY + viewH;
   for (const hall of world.halls.values()) {
+    if (!wanted(hall)) continue;
     const railY = hall.bounds.y + 14;
     const dugLen = (hall.dug || []).length;
     if (!hall._railBounds || hall._railBounds.n !== dugLen) {
@@ -784,7 +812,7 @@ export function drawMineTrains(ctx, r, nowMs) {
 }
 
 /** Ornate Great Hall Portal Arch showing live status crystals for every linked T3 environment. */
-export function drawLinkedPortal(ctx, r, nowMs) {
+export function drawLinkedPortal(ctx, r, nowMs, bake) {
   const { sim, tile: t, camX, camY, viewW, viewH, reducedMotion } = r;
   const envs = sim.environments || [];
   if (!envs.length) return;
@@ -792,18 +820,21 @@ export function drawLinkedPortal(ctx, r, nowMs) {
   if (x0 + w < 0 || x0 > viewW || y0 + 2 * t < 0 || y0 > viewH) return;
   const u = t / 16;
   const shown = envs.slice(0, 6);
-  const f = rFn(ctx, x0, y0, u);
+  const f = rFn(ctx, x0, y0, u), px = Math.round(x0), py = Math.round(y0);
   ctx.save();
-  // Dark iron & brass portal lintel spanning the 4-tile carpet entrance between the knight statues
-  f(2, 0, 60, 10, "#140c1c");
-  f(3, 1, 58, 8, "#2c243a");
-  f(3, 1, 58, 1, "#8595a1");
-  f(3, 8, 58, 1, "#d27d2c");
-  // End rune brackets
-  for (const bx of [2, 58]) {
-    f(bx, -1, 4, 12, "#140c1c");
-    f(bx + 1, 0, 2, 10, PAL.yellow);
-  }
+  if (!bake.put(ctx, "lintel", px, py)) bake.make(ctx, "lintel", px, py, 0, -2 * Math.ceil(u), 4 * t, t, g => {
+    const f = rFn(g, 0, 0, u);
+    // Dark iron & brass portal lintel spanning the 4-tile carpet entrance between the knight statues
+    f(2, 0, 60, 10, "#140c1c");
+    f(3, 1, 58, 8, "#2c243a");
+    f(3, 1, 58, 1, "#8595a1");
+    f(3, 8, 58, 1, "#d27d2c");
+    // End rune brackets
+    for (const bx of [2, 58]) {
+      f(bx, -1, 4, 12, "#140c1c");
+      f(bx + 1, 0, 2, 10, PAL.yellow);
+    }
+  });
   const spacing = 48 / (shown.length + 1);
   shown.forEach((env, idx) => {
     const cx = 8 + spacing * (idx + 1);

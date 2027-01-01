@@ -2,6 +2,7 @@ import { tv, quiet, installTV } from "./tv.js";
 import { World } from "./world.js";
 import { Simulation } from "./sim.js";
 import { Renderer } from "./render.js";
+import { sightOf } from "./draw_tiles.js";
 import { FeedClient } from "./feed.js";
 import { Screens } from "./screens.js";
 import { Sound } from "./sound.js";
@@ -28,6 +29,7 @@ sim.onCue = (...what) => sound.cue(...what);
 let hasInitialFit = false;
 let lastFrameMs = 0;
 let lastDrawTs = 0;
+let lastCam = {};   // where the camera stood in the last picture
 let lastOvTs = 0;
 let lastUpdateTs = performance.now();
 let consolePollTimer = null;
@@ -80,8 +82,8 @@ const feed = new FeedClient({
     }
     if (!calm.on) ui.render(true);
   },
-  onEvents(events) {
-    sim.applyEvents(events);
+  onEvents(events, sizes, meta) {
+    sim.applyEvents(events, sizes, meta);
     if (events.some(e => e.p === "arrive" && e.unit && !sim.liveProjects.some(p => p.id === e.unit.project))) feed.refresh();
     numbers.sync(sim);
     if (!calm.on) ui.render(false);
@@ -342,12 +344,40 @@ function pastDay(day) {
 
 window.addEventListener("resize", () => { renderer.resize(); if (!calm.on) ui.render(true); });
 
+/** Something runs or flies about, so the picture has to change as often as it can. */
+function lively() {
+  if (calm.glide || renderer.builders?.active.size || sim.particles.length || sim.flashes.length
+      || sim.handoffs?.length || sim.merges?.length || sim.compactions?.length || sim.beams?.length) return true;
+  for (const u of sim.activeUnits.values()) if (u.path.length) return true;
+  const inSight = sightOf(renderer);
+  if (renderer.builders?.masons.some(m => m.path.length && inSight(m.x, m.y))) return true;
+  for (const c of world.terminals.all) if (c.state === "run") return tv;
+  return false;
+}
+
+/** So many ms lie between two pictures. Where the camera or a dwarf moves, a desk gets all that its screen can show. */
+function stepMs() {
+  if (tv) return lively() ? 48 : 80;
+  const { camX, camY, tile } = renderer, moved = camX !== lastCam.camX || camY !== lastCam.camY || tile !== lastCam.tile;
+  return moved || lively() ? 15 : 30;
+}
+
+/** The next frame. A television is asked for one only when it is due, so it can rest in between. */
+function nextFrame(wait) {
+  if (wait > 20) setTimeout(requestAnimationFrame, wait - 10, loop);
+  else requestAnimationFrame(loop);
+}
+
 function loop(ts) {
-  requestAnimationFrame(loop);
-  if (document.hidden) { lastUpdateTs = ts; return; }
-  if (ts - lastDrawTs < (tv ? 30 : 15)) return;
+  const step = stepMs(), due = step - (ts - lastDrawTs);
+  if (document.hidden || due > 0) {
+    if (document.hidden) lastUpdateTs = ts;
+    return nextFrame(tv ? due : 0);
+  }
+  nextFrame(tv ? step : 0);
   const dtSec = Math.min(0.12, Math.max(0, (ts - lastUpdateTs) / 1000));
   lastUpdateTs = ts; lastDrawTs = ts;
+  lastCam = { camX: renderer.camX, camY: renderer.camY, tile: renderer.tile };
 
   const t0 = performance.now();
   const prevVer = world.version;

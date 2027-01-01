@@ -68,7 +68,8 @@ export class TextDrawer {
 
   draw(ctx, r, nowMs) {
     const { world, sim, tile: t, camX, camY, viewW, viewH, reducedMotion } = r;
-    this.still.update(world, t, (still, box) => this._paint(still, world, t, box));
+    const { still } = this, paint = (g, box) => this._paint(g, world, t, box);
+    if (!still.update(world, t, paint, { x: r.camX / t, y: r.camY / t, w: r.viewW / t, h: r.viewH / t }) && still.todo.length) still.rest(paint);
     this.still.show(ctx, r);
 
     const drawG = (gl, col, tx, ty, a = 1) => {

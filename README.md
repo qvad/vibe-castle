@@ -88,7 +88,7 @@ In T3 Code, open the right panel of a thread, choose **Browser** and go to `http
 
 Each active project gets a hall near the gate. When a project finishes, its hall goes dark. The next project can use that hall, and the name on the wall changes. A hall stays lit while an agent waits for you or a command runs in the background.
 
-Each hall arranges its workshops from the lead thread and branch name, with a matching wall colour, runner crest and doorway shield. Growing context adds bookcases (1 to 3), and pull request or edit size grows the forge from cold coals to a hearth and stacks crates on the store rack. When a hall changes occupant, a smith's hammer strikes the sign three times. When a hall opens, changes occupant or switches workspace, mason builders scaffold and assemble the new layout. With reduced motion turned on, both changes happen at once.
+Each hall arranges its workshops from the lead thread and branch name, with a matching wall colour, runner crest and doorway shield. Growing context adds bookcases (1 to 3), and pull request or edit size grows the forge from cold coals to a hearth and stacks crates on the store rack. When a hall changes occupant, a smith's hammer strikes the sign three times. When a hall opens, changes occupant or switches workspace, mason builders run over from their room beside the Great Hall, then scaffold and assemble the new layout. With reduced motion turned on, both changes happen at once.
 
 ![A hammer strikes a hall's sign three times, and the name ASH HAVEN turns into SKY FORGE.](docs/hall-sign.gif)
 

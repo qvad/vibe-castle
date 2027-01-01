@@ -88,9 +88,11 @@ export class FeedClient {
       return;
     }
     if (typeof data.cursor === "number") this.cursor = data.cursor;
-    if (data.events && data.events.length) this.h.onEvents(data.events);
-    if (data.ctx) this.h.onContext(data.ctx);   // after the events, which tell who is still at work
-    if (data.meta && this.h.onMeta) this.h.onMeta(data.meta);
+    if (data.events && data.events.length) this.h.onEvents(data.events, data.ctx, data.meta);
+    else {
+      if (data.ctx) this.h.onContext(data.ctx);
+      if (data.meta && this.h.onMeta) this.h.onMeta(data.meta);
+    }
     if (data.cmds) this.h.onCommands(data.cmds);
   }
 

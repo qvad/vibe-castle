@@ -1,5 +1,6 @@
-// Persistent Hall Builder Guild: 4 mason dwarves who wait in the Dormitory/Infirmary, sprint through real corridors to
+// Persistent Hall Builder Guild: 4 mason dwarves who wait in a room of their own, sprint through real corridors to
 // scaffold and deliberately reforge changed halls, then march back to their waiting posts (never popping in or vanishing).
+import { whenLost } from "./bake.js";
 import { G, PAL } from "./palette.js";
 import { findPath, nearestWalkable, takenSpots } from "./path.js";
 import { drawFireFlame } from "./room_variety.js";
@@ -9,21 +10,11 @@ const FULL_START = 800, FULL_BEAT = 1900;     // 3 deliberate waves: 800 -> 2700
 const UPG_START = 700, UPG_SWEEP = 3200;      // 700 -> 3900 ms sweep for upgrades, then 1100 ms pack-up
 const MAX_TRAVEL_HOLD = 3800;                 // cap how long old hall waits before waves start on distant rows
 
-// Preferred open lounge waiting tiles on the inner side of Dormitory & Infirmary (visible on both desktop & TV, clear of doors & beds)
-const DORM_LOUNGE = [
-  { x: 15, y: 17, face: 1 }, { x: 18, y: 18, face: -1 }, { x: 14, y: 18, face: 1 },
-  { x: 17, y: 19, face: -1 }, { x: 19, y: 17, face: -1 }, { x: 13, y: 17, face: 1 },
-  { x: 16, y: 18, face: 1 }, { x: 12, y: 18, face: 1 },
-];
-const INFIRM_LOUNGE = [
-  { x: 65, y: 17, face: 1 }, { x: 68, y: 18, face: -1 }, { x: 66, y: 19, face: 1 },
-  { x: 69, y: 17, face: -1 }, { x: 64, y: 18, face: 1 }, { x: 67, y: 17, face: 1 },
-  { x: 70, y: 18, face: -1 }, { x: 65, y: 19, face: 1 },
-];
-
 const clamp = v => Math.max(0, Math.min(1, v));
 const ease = t => t * t * (3 - 2 * t);
-const MASON_ATLAS = new Map();   // tileSize -> canvas (8 poses x 4 rows: [hat0-R, hat0-L, hat1-R, hat1-L])
+const MASON_ATLAS = new Map();   // tileSize -> canvas (10 poses x 4 rows: [hat0-R, hat0-L, hat1-R, hat1-L])
+whenLost(() => MASON_ATLAS.clear());
+const POSES = 10, MARGIN = 7;     // 0-1 rests with a mug, 2-3 runs, 4-7 hammers, 8-9 tries something at the bench. A swung hammer reaches so many of 16 dots out of its tile.
 
 /** Fraction [0..1] of a hall's construction sweep that has revealed the new layout at elapsed ms. */
 function sweepFrac(job, ms) {
@@ -43,9 +34,8 @@ function sweepFrac(job, ms) {
 function paintMasonCell(ctx, ox, oy, t, facing, pose, hat) {
   const u = t / 16;
   const walkStep = pose === 2 ? 1 : 0;
-  const bob = pose === 1 || pose === 2 ? -1 : (pose === 5 ? -1 : 0);
-  const swings = [-0.22, -0.14, -0.45, -0.25, -1.05, -0.15, 0.72, 0.12];
-  const swing = swings[pose] ?? -0.22;
+  const bob = pose === 1 || pose === 2 || pose === 5 ? -1 : 0;
+  const swing = [0, 0, -0.45, -0.25, -1.05, -0.15, 0.72, 0.12, 0.35, 1.0][pose];
   ctx.save();
   ctx.translate(ox, oy);
   if (facing < 0) {
@@ -77,6 +67,16 @@ function paintMasonCell(ctx, ox, oy, t, facing, pose, hat) {
   r(3, 1 + bob, 10, 3, hat);
   r(2, 4 + bob, 12, 1, "#fff3b5");
   r(5, 1 + bob, 4, 1, "#fff6c8");
+  if (pose < 2) {   // a mug with foam, and the hand that holds it
+    const up = pose ? -2 : 0;
+    r(10, 7 + up, 6, 6, "#140c1c");
+    r(11, 8 + up, 3, 4, PAL.yellow);
+    r(11, 8 + up, 3, 1, PAL.white);
+    r(14, 9 + up, 1, 2, "#8595a1");
+    r(9, 9 + up, 2, 2, "#d2aa99");
+    ctx.restore();
+    return;
+  }
   // Iron smithing hammer
   ctx.save();
   ctx.translate(Math.round(12 * u), Math.round((8 + bob) * u));
@@ -95,15 +95,16 @@ function masonAtlasFor(t) {
   if (atlas) return atlas;
   if (MASON_ATLAS.size > 6) MASON_ATLAS.clear();
   atlas = document.createElement("canvas");
-  atlas.width = sz * 8;
-  atlas.height = sz * 4;
+  const pad = Math.round(MARGIN * sz / 16), cell = sz + 2 * pad;
+  atlas.width = cell * POSES;
+  atlas.height = cell * 4;
   const ctx = atlas.getContext("2d");
   ctx.imageSmoothingEnabled = false;
   const hats = [PAL.yellow, PAL.orange];
   for (let row = 0; row < 4; row++) {
     const hat = hats[row >> 1], facing = (row & 1) === 0 ? 1 : -1;
-    for (let pose = 0; pose < 8; pose++) {
-      paintMasonCell(ctx, pose * sz, row * sz, sz, facing, pose, hat);
+    for (let pose = 0; pose < POSES; pose++) {
+      paintMasonCell(ctx, pose * cell + pad, row * cell + pad, sz, facing, pose, hat);
     }
   }
   MASON_ATLAS.set(sz, atlas);
@@ -114,7 +115,8 @@ function masonAtlasFor(t) {
 export function drawMasonSprite(ctx, m, r, nowMs) {
   const { tile: t, camX, camY, viewW, viewH } = r;
   const px = Math.round(m.x * t - camX), py = Math.round(m.y * t - camY);
-  if (px + t < 0 || py + t < 0 || px > viewW || py > viewH) return;
+  const reach = Math.ceil(MARGIN * t / 16);
+  if (px + t + reach < 0 || py + t + reach < 0 || px - reach > viewW || py - reach > viewH) return;
   let pose = 0;
   if (m.path.length > 0) {
     pose = 2 + ((Math.floor(nowMs / 130) + m.id) & 1);
@@ -122,16 +124,17 @@ export function drawMasonSprite(ctx, m, r, nowMs) {
     const beat = ((nowMs / 145) + m.phase) % 4;
     pose = 4 + (beat < 1.1 ? 0 : beat < 1.9 ? 1 : beat < 2.8 ? 2 : 3);
   } else {
-    // Subtle relaxed idle breathing / glancing in Dormitory or Infirmary waiting area
+    // Subtle relaxed idle breathing / glancing while they wait
     pose = ((Math.floor((nowMs + m.id * 900) / 1400)) & 1);
+    if (m.home?.bench) pose = Math.floor(nowMs / 190) % 16 < 6 ? 8 + (Math.floor(nowMs / 190) & 1) : 8;   // three taps, then a look at it
   }
   const atlas = masonAtlasFor(t);
-  const sz = atlas.height >> 2;
+  const cell = atlas.height >> 2, sz = Math.max(16, Math.round(t)), pad = (cell - sz) / 2 * t / sz;
   const row = (m.hatIdx ? 2 : 0) + (m.facing < 0 ? 1 : 0);
-  ctx.drawImage(atlas, pose * sz, row * sz, sz, sz, px, py, t, t);
+  ctx.drawImage(atlas, pose * cell, row * cell, cell, cell, px - pad, py - pad, t + 2 * pad, t + 2 * pad);
 }
 
-/** Pick an unoccupied walkable waiting tile in the mason's home lounge (Dormitory or Infirmary). */
+/** Pick a free waiting tile in the builders' room, or elsewhere if agents stand on all of them. */
 function pickStandbySpot(world, sim, masons, mason, skipSpot = null) {
   const unitTaken = sim?.activeUnits ? takenSpots(sim.activeUnits) : new Set();
   const masonTaken = new Set();
@@ -152,16 +155,13 @@ function pickStandbySpot(world, sim, masons, mason, skipSpot = null) {
     }
     return true;
   };
-  const primary = mason.homeRoom === "infirmary" ? INFIRM_LOUNGE : DORM_LOUNGE;
-  const fallback = mason.homeRoom === "infirmary" ? DORM_LOUNGE : INFIRM_LOUNGE;
-  for (const list of [primary, fallback, world.infirmarySpots, world.dormSpots, world.greatSpots]) {
-    if (!list) continue;
+  for (const list of [world.lodgeSpots, world.greatSpots, world.dormSpots]) {
     for (let i = 0; i < list.length; i++) {
       const p = list[(i + mason.id) % list.length];
-      if (isFree(p)) return { x: p.x, y: p.y, face: p.face || (mason.id % 2 ? -1 : 1) };
+      if (isFree(p)) return { x: p.x, y: p.y, face: p.face || (mason.id % 2 ? -1 : 1), bench: p.bench };
     }
   }
-  return primary[mason.id % primary.length] || { x: 41, y: 17, face: 1 };
+  return world.lodgeSpots[mason.id % world.lodgeSpots.length] || { x: 41, y: 17, face: 1 };
 }
 
 /** Set a real walkable BFS path for a mason from its current tile to (gx, gy). */
@@ -226,12 +226,11 @@ export class Builders {
   }
 
   _ensureMasons(world, sim, nowMs) {
-    if (this.masons.length || !world.walkable || world.height < 24) return;
+    if (this.masons.length || !world.lodgeSpots?.length) return;   // not before the map is built
     for (let i = 0; i < 4; i++) {
       const m = {
         id: i,
         hatIdx: i & 1,
-        homeRoom: i < 2 ? "dormitory" : "infirmary",
         state: "idle",
         x: 41, y: 17,
         startX: 41, startY: 17,
@@ -267,7 +266,7 @@ export class Builders {
 
   /**
    * Inspect world halls after a build; call BEFORE TileDrawer.refresh() so `snapshot(box)` can capture the old room pixels.
-   * Skips initial cold load so the first frame opens settled with builders already waiting in Dormitory/Infirmary.
+   * Skips initial cold load so the first frame opens settled with builders already waiting in their room.
    */
   sync(world, sim, nowMs, reducedMotion, snapshot = null) {
     this._ensureMasons(world, sim, nowMs);

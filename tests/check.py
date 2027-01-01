@@ -722,34 +722,51 @@ def looks(g):
       return odd;
     }""")
     check(not odd_signs, "hall signs change on a new occupant or a rename, keep live counts and respect reduced motion at every zoom", odd_signs)
-    # Every dig, every block on the rack and every new limit repaints only its surroundings. The picture must be the same as after painting everything.
+    # Every dig, every block on the rack, every new limit and every new or changed hall repaints only its surroundings. The picture must be the same
+    # as after painting everything, also where the camera looks only later, and on a TV, which paints new mines in slices over several frames.
     odd_tiles = page.evaluate("""async () => {
       const { World } = await import('/world.js'), { TileDrawer } = await import('/draw_tiles.js'), { TextDrawer } = await import('/draw_text.js');
       const w = new World(), limits = left => ['Claude week', 'Codex week', 'Gemini week'].map((name, i) => ({ name, left: left + i * 11 })), t = 16;
       const list = Array.from({ length: 5 }, (_, i) => ({ id: 'p' + i, name: 'Project ' + i, work: 30 + i * 60, today: 4 }));
-      w.syncProjects(list, limits(60), true);
-      const after = new TileDrawer(), text = new TextDrawer(), view = { world: w, tile: t };
-      while (!after.ready) await new Promise(go => setTimeout(go, 20));
+      w.syncProjects(list, limits(60), false);   // the works beside the brook come later
+      const after = new TileDrawer(), text = new TextDrawer(), slow = new TileDrawer(), far = new TileDrawer();
+      let slices = 0, unseen = 0;
+      slow.rockMs = 0;
+      while (!after.ready || !slow.ready || !far.ready) await new Promise(go => setTimeout(go, 20));
       const paint = (tiles, letters) => { tiles.refresh(w, t); letters.still.update(w, t, (ctx, box) => letters._paint(ctx, w, t, box)); };
-      paint(after, text);
+      let turn = 0;
+      const look = () => ({ x: turn * 7 % 60, y: turn++ * 11 % w.height, w: 24, h: 14 });   // the camera jumps about
+      const step = () => {
+        paint(after, text);
+        for (const d of [slow, far]) d.refresh(w, t, look());
+        slices += slow._rock.waits(); unseen += far.busy;
+      };
+      step();
       const before = w.terminals.all.length;
       for (let n = 0; n < 40; n++) for (const { id } of list) {
         while (!w.terminals.claim(id, id + '-' + n, id) && w.deepen());
         if (n % 9 === 0) w.addStockpileBlock(id);
-        if (n % 7 === 0) paint(after, text);
+        if (n % 7 === 0) step();
       }
       const dug = w.terminals.all.length - before;
-      w.syncProjects(list, limits(20), true); paint(after, text);
+      w.syncProjects(list, limits(20), true); step();
+      for (const more of [1, 2, 1]) {
+        for (let n = 0; n < more; n++) list.push({ id: 'p' + list.length, name: 'Project ' + list.length, work: 90, today: 4 });
+        w.syncProjects(list.map(p => ({ ...p })), limits(20), true); step();
+      }
+      list[1] = { ...list[1], name: 'Another name', seed: 'other', ctx: 400000, lines: 9000 };
+      w.syncProjects(list.map(p => ({ ...p })), limits(20), true); step();
+      for (const d of [slow, far]) do d.refresh(w, t, look()); while (d.busy);
       const whole = new TileDrawer(), whole_text = new TextDrawer();
       while (!whole.ready) await new Promise(go => setTimeout(go, 20));
       paint(whole, whole_text);
-      const odd = [[after, whole], [text, whole_text]].map(([a, b]) => {
+      const odd = [[after, whole], [text, whole_text], [slow, whole], [far, whole]].map(([a, b]) => {
         const [p, q] = [a, b].map(d => new Uint32Array(d.still.ctx.getImageData(0, 0, w.width * t, w.height * t).data.buffer)), tiles = new Set();
         for (let i = 0; i < p.length; i++) if (p[i] !== q[i]) tiles.add([Math.floor(i % (w.width * t) / t), Math.floor(i / (w.width * t) / t)].join());
         return [...tiles].slice(0, 9);
       });
-      return { dug, graphics: odd[0], text: odd[1] }; }""")
-    check(odd_tiles["dug"] > 100 and not odd_tiles["graphics"] and not odd_tiles["text"], "digging repaints a few tiles, and the picture is the same as after painting everything", odd_tiles)
+      return { dug, slices, unseen, graphics: odd[0], text: odd[1], slow: odd[2], far: odd[3] }; }""")
+    check(odd_tiles["dug"] > 100 and odd_tiles["slices"] and odd_tiles["unseen"] and not any(odd_tiles[x] for x in ("graphics", "text", "slow", "far")), "digging and building repaint a few tiles, and the picture is the same as after painting everything", odd_tiles)
     page.reload(); page.wait_for_function("() => window.fort && window.fort.debug().units.length > 5"); check(dbg(page)["gfx"] is False, "the look is remembered")
     page.keyboard.press("g"); time.sleep(.3); check(dbg(page)["gfx"] is True, "g again brings the graphics back")
 
@@ -1410,11 +1427,11 @@ def works(g):
     check(len(seams) == 7 and all(seams), "a dark line parts furnaces that stand side by side", seams)
     for p, look in ((page, "graphics"), (letters, "text")):
         p.keyboard.press("h"); time.sleep(.6)
-        far = p.evaluate("""async () => { const ctx = document.getElementById('fort-canvas').getContext('2d'), m = fort.debug().camera, boards = []; let next = null;
+        far = p.evaluate("""async () => { const P = CanvasRenderingContext2D.prototype, { fillText, drawImage } = P, { width } = document.getElementById('fort-canvas'), m = fort.debug().camera, boards = []; let next = null;   // also on the kept picture, which is at least as large
           const add = (words, x, y, end) => { const at = boards.at(-1); if (at && next === x + ',' + y) at[0] += words; else boards.push([words, (x + m.x) / m.tile]); next = end + ',' + y };
-          ctx.fillText = function (s, x, y) { add(s, x, y, x + this.measureText(s).width); CanvasRenderingContext2D.prototype.fillText.apply(this, arguments) };
-          ctx.drawImage = function (img, sx, sy, sw, sh, x, y, w) { if (sw === 8 && sh === 8 && w === 8) add(String.fromCharCode(sx / 8), x, y, x + w); CanvasRenderingContext2D.prototype.drawImage.apply(this, arguments) };
-          await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame); delete ctx.fillText; delete ctx.drawImage;
+          P.fillText = function (s, x, y) { if (this.canvas.width >= width) add(s, x, y, x + this.measureText(s).width); fillText.apply(this, arguments) };
+          P.drawImage = function (img, sx, sy, sw, sh, x, y, w) { if (this.canvas.width >= width && sw === 8 && sh === 8 && w === 8) add(String.fromCharCode(sx / 8), x, y, x + w); drawImage.apply(this, arguments) };
+          await new Promise(done => setTimeout(done, 150)); Object.assign(P, { fillText, drawImage });
           return [m.tile, boards.filter(([s]) => /^(CPU|RAM|NEXT|VIBE)/.test(s))] }""")
         words = {re.sub(r"(?<=TASK ).*", "", s): x for s, x in far[1]}
         check(far[0] == 8 and {"CPU 100%", "RAM 90%", "NEXT TASK ", "VIBE CASTLE"} <= set(words), f"{look}: from far away the boards still have all their words", far)
@@ -1553,6 +1570,68 @@ def zoom(g):
     page.screenshot(path=OUT / "zoom_between.png")
 
 
+def repaint(g):
+    """The kept pictures are painted again only where something differs, and then they look as if all of it had been painted."""
+    watch = r"""async () => { const { Ledger } = await import('/ledger.js'), P = Ledger.prototype, close = P.close, seen = window.seen = { parts: 0, bad: [] }; let n = 0;
+      const pencil = () => document.createElement('canvas').getContext('2d', { willReadFrequently: true }), want = pencil(), got = pencil();
+      P.close = function (whole, clear) { const painted = close.call(this, whole, clear), { canvas } = this.ctx, { wide: width, high: height } = this;
+        if (whole || !this.places.length || ++n % 2) return painted;
+        for (const c of [want, got]) Object.assign(c.canvas, { width, height });   // this also empties them
+        const { gAlpha, gSmooth, gFill, dot } = this;
+        want.setTransform(dot, 0, 0, dot, 0, 0); want.imageSmoothingEnabled = false; Object.assign(this, { gAlpha: 1, gSmooth: false, gFill: null });
+        for (let i = 0; i < this.n; i++) this._paint(want, this.now[i]);
+        Object.assign(this, { gAlpha, gSmooth, gFill });
+        got.drawImage(canvas, 0, 0);
+        const a = want.getImageData(0, 0, width, height).data, b = got.getImageData(0, 0, width, height).data; let off = 0;
+        for (let i = 0; i < a.length; i += 4) if (Math.max(Math.abs(a[i + 3] - b[i + 3]), Math.abs(a[i] * a[i + 3] - b[i] * b[i + 3]) / 255, Math.abs(a[i + 2] * a[i + 3] - b[i + 2] * b[i + 3]) / 255) > 24) off++;
+        seen.parts++; if (off > 60) seen.bad.push(off);   // the soft edges of a turned hammer or a slanted line may differ a little
+        return painted; } }"""
+    # Each third picture is painted twice: as the glide paints it, and without any kept picture
+    sweep = r"""async ([dx, dy, ms]) => { const { TileDrawer } = await import('/draw_tiles.js'), { Renderer } = await import('/render.js'), P = TileDrawer.prototype, R = Renderer.prototype, { draw, _aim } = P, { render } = R;
+      const seen = { glides: 0, areas: new Set(), bad: [] }, pencil = () => document.createElement('canvas').getContext('2d', { willReadFrequently: true }), want = pencil(), got = pencil(); let n = 0, x, y;
+      R.render = function (...a) { x ??= this.camX; y ??= this.camY; this.follow = false; n++; this.camX = x + Math.round(dx * Math.sin(n / 25)); this.camY = y + Math.round(dy * Math.sin(n / 25)); return render.apply(this, a); };
+      P.draw = function (ctx, r, now) { const check = n % 3 === 0; if (check) for (const kept of [this._scene, this._front]) if (kept?.then > 0) kept.then = now - 1e6;
+        const drawn = draw.call(this, ctx, r, now), { area } = this._camera || {}; if (!check || !area || area.viewW === r.viewW) return drawn;
+        seen.glides++; seen.areas.add(area); const { width, height } = ctx.canvas;
+        for (const c of [want, got]) Object.assign(c.canvas, { width, height });
+        got.drawImage(ctx.canvas, 0, 0); want.scale(r.dpr, r.dpr); want.imageSmoothingEnabled = false;
+        P._aim = () => null; draw.call(this, want, r, now); P._aim = _aim;
+        const a = want.getImageData(0, 0, width, height).data, b = got.getImageData(0, 0, width, height).data; let off = 0;
+        for (let i = 0; i < a.length; i += 4) if (Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])) > 40) off++;
+        if (off > 60) seen.bad.push([off, r.camX, r.camY]); return drawn; };
+      for (const from = performance.now(); performance.now() - from < ms || (n < 100 && performance.now() - from < 5 * ms);) await new Promise(go => setTimeout(go, 100));   // a busy computer needs longer to go there and back
+      P.draw = draw; R.render = render; return { ...seen, areas: seen.areas.size }; }"""
+    page = g.page(1000, 700, query="?quiet")
+    kept = page.evaluate("""async () => {
+      const { Bakery } = await import('/bake.js'), { roomFor } = await import('/still.js'), { shineOf } = await import('/light.js');
+      const bake = new Bakery(), ctx = document.createElement('canvas').getContext('2d'), wide = n => bake.put(ctx, 'wide' + n, 0, 0) || bake.make(ctx, 'wide' + n, 0, 0, 0, 0, 1824, 192, g => g.fillRect(0, 0, 9, 9)) || false;
+      const frames = (n, f) => Array.from({ length: n }, () => { bake.begin(48, 1); const got = f(); bake.flush(); return got; }).pop();
+      const large = frames(3, () => wide(0)), many = frames(3, () => Array.from({ length: 30 }, (_, n) => wide(n)).filter(Boolean).length);
+      frames(130, () => {}); const next = frames(3, () => wide('next'));
+      const shine = shineOf('#ffffff'); document.getElementById('fort-canvas').dispatchEvent(new Event('contextrestored'));
+      return { large, many, next, phone: roomFor(41, 48, 4032) * 4032 <= 16e6 && roomFor(41, 16, 1344) > 41 * 16 && roomFor(200, 48, 4032) === 9600, forgotten: shineOf('#ffffff') !== shine }; }""")
+    check(kept == {"large": True, "many": 12, "next": True, "phone": True, "forgotten": True}, "large pictures are kept too, no canvas is too large for a phone, and a lost graphics card empties what was kept", kept)
+    page.context.close()
+    for query, size in (("?tv&quiet", (1920, 1080)), ("?quiet", (1000, 700))):
+        page = g.page(*size, query=query)
+        page.evaluate(watch)
+        for i in range(5):
+            if "tv" not in query:
+                spot = page.evaluate("""i => { const d = fort.debug(), u = d.units[i * 3 % d.units.length], { x, y, tile } = d.camera, b = document.getElementById('fort-canvas').getBoundingClientRect();
+                  return [b.x + (u.x + .5) * tile - x, b.y + (u.y + .5) * tile - y, b.right, b.bottom] }""", i)
+                if 0 < spot[0] < spot[2] and 0 < spot[1] < spot[3]: page.mouse.click(spot[0], spot[1])
+                page.keyboard.press("+" if i == 2 else "-" if i == 3 else "Shift")
+            time.sleep(2)
+        seen = page.evaluate("seen")
+        check(seen["parts"] > 20 and not seen["bad"], f"what is painted in places equals the whole picture ({query[1:]})", (seen["parts"], seen["bad"][:6]))
+        while "tv" not in query and dbg(page)["camera"]["tile"] % 16: page.keyboard.press("+"); time.sleep(.3)
+        for way in ((240, 0), (-90, 200)):
+            seen = page.evaluate(sweep, [*way, 4000])
+            # A cart that turns or water that rises between the two paintings may differ in a picture or two
+            check(seen["glides"] > 8 and 1 < seen["areas"] < seen["glides"] and len(seen["bad"]) <= seen["glides"] // 10, f"a camera that glides shows what a fresh picture shows ({query[1:]}, {way})", seen)
+        page.context.close()
+
+
 def tv(g):
     """Wall display, remote keys, persistent focus and pointer coordinates."""
     p = g.page(1920, 1080, device_scale_factor=2, query="?tv&quiet")
@@ -1623,7 +1702,7 @@ def tv(g):
     p.clock.fast_forward(59000)
     check(not dbg(p)["stop"], "manual control lasts a minute")
     p.clock.fast_forward(2000)
-    p.wait_for_function("window.fort.debug().stop !== null")
+    until(lambda: dbg(p)["stop"])   # the next frame
     check(dbg(p)["calm"], "the tour resumes automatically")
     p.keyboard.press("m")
     check(dbg(p)["sound"] == "off", "quiet stays silent even on the sound key")
@@ -1836,7 +1915,7 @@ def rooms(g):
     }"""):
         check(ok, name)
     for name, ok in page.evaluate("""async () => {
-      const [{ World }, { Simulation }, { setPath }, { census, wording }, { ROOMS, WORKSHOPS, describeTarget, pickHoverTarget }, { SPRITES }, { Builders }, { cartStyleFor, rollTrain, TOOL_CART_CACHE }, rv] =
+      const [{ World }, { Simulation }, { setPath, findPath }, { census, wording }, { ROOMS, WORKSHOPS, describeTarget, pickHoverTarget }, { SPRITES }, { Builders }, { cartStyleFor, rollTrain, TOOL_CART_CACHE }, rv] =
         await Promise.all(['world', 'sim', 'path', 'signs', 'explain', 'sprites', 'builders', 'hall_fx', 'room_variety'].map(m => import(`/${m}.js`)));
       const world = new World(), sim = new Simulation(world), state = await (await fetch('/api/state')).json();
       state.units.forEach((u, n) => { if (u.status === 'done' && n % 2) Object.assign(u, { status: 'working', job: null }); });
@@ -1845,7 +1924,10 @@ def rooms(g):
       builders.sync(world, sim, 1000, false);
       const initialBuilds = builders.active.size;
       const idleHomeOk = builders.masons.length === 4
-        && builders.masons.every(m => m.state === 'idle' && ['dormitory', 'infirmary'].includes(world.getRoom(Math.round(m.x), Math.round(m.y))?.kind));
+        && builders.masons.every(m => m.state === 'idle' && world.getRoom(Math.round(m.x), Math.round(m.y))?.kind === 'lodge');
+      const posts = builders.masons.map(m => `${m.x},${m.y}`);
+      const waitApart = new Set(posts).size === 4 && builders.masons.every(m => m.y < 17 || m.y > 19);   // not in the way to the hospital
+      const toBeds = world.infirmarySpots.length === 12 && [...world.infirmarySpots, ...world.lodgeSpots].every(p => findPath(world, 41, 17, p.x, p.y).length > 0);
       const unitsBefore = sim.activeUnits.size;
       const firstId = world.projectOrder[0], firstInfo = world.projectInfo.get(firstId);
       world.syncHallMetrics(new Map([[firstId, { seed: (firstInfo.seed || firstId) + '::reforged-workspace', context: 240000, lines: 1100 }]]));
@@ -1855,7 +1937,7 @@ def rooms(g):
       builders.update(world, 2000 + job.dur + 100, sim, false);
       const returnStarted = builders.active.size === 0 && builders.masons.every(m => m.state === 'return' && m.path.length > 5 && m.path.every(p => world.isWalkable(p.x, p.y)));
       builders.update(world, 2000 + job.dur + 12000, sim, false);
-      const returnedHome = builders.masons.every(m => m.state === 'idle' && ['dormitory', 'infirmary'].includes(world.getRoom(Math.round(m.x), Math.round(m.y))?.kind));
+      const returnedHome = builders.masons.every(m => m.state === 'idle' && world.getRoom(Math.round(m.x), Math.round(m.y))?.kind === 'lodge');
       const reforgeBuilds = Boolean(job) && job.workers.length === 4 && job.workDur >= 7500 && idleHomeOk && walkStepsOk && returnStarted && returnedHome && sim.activeUnits.size === unitsBefore;
       const compUnit = [...sim.liveUnits.values()].find(u => u.status === 'working' && u.ctx && u.ctx[0] >= 30000);
       if (compUnit) sim.applyContext({ [compUnit.id]: [Math.floor(compUnit.ctx[0] * 0.4), compUnit.ctx[1], compUnit.ctx[2]] });
@@ -1927,6 +2009,7 @@ def rooms(g):
       const words = [...world.signs, ...world.rackSigns].flatMap(s => wording(s, { world }, crowd, 60).filter(p => !p[2]).map(p => p[0].trim())).filter(t => t && !names.some(n => n.startsWith(t) || t.startsWith(n)));
       const known = new Set([...WORKSHOPS, ...ROOMS, 'hall', 'corridor', 'surface', undefined, null, '']);
       return Object.entries({
+        "builders wait apart in a room of their own, and the way to the hospital stays free": waitApart && toBeds,
         "halls get distinct lawful feng-shui layouts and builders reforge on workspace change": halls.length > 3 && new Set(halls.map(plan)).size > 1 && initialBuilds === 0 && reforgeBuilds && deepenNoFalseReforge,
         "context compaction triggers scroll-binding ritual and Great Hall portal describes linked machines": compacted && portalOk,
         "mine rail has no duplicate static cart and tool cart styles are unique and cached": cartCacheOk,
@@ -1950,7 +2033,7 @@ def rooms(g):
     for look in ("graphics", "text"):
         cards = page.evaluate(PAINTED); seen.append(cards)
         rows.append(page.evaluate("() => [...document.querySelectorAll('.help-row')].map(row => row.children.length)"))
-        check(len(cards) == 22 and all(ink > 3 and sharp for _, ink, sharp in cards), f"the help shows a sharp picture of every place: {look}", [c for c in cards if c[1] <= 3 or not c[2]] or len(cards))
+        check(len(cards) == 23 and all(ink > 3 and sharp for _, ink, sharp in cards), f"the help shows a sharp picture of every place: {look}", [c for c in cards if c[1] <= 3 or not c[2]] or len(cards))
         page.screenshot(path=OUT / f"help_{look}.png")
         narrow = page.evaluate("""() => { const ch = document.createElement('span'); ch.textContent = '0'.repeat(14); document.querySelector('.help-card > .row-wrap').append(ch); const least = ch.getBoundingClientRect().width; ch.remove();
           return [...document.querySelectorAll('.help-card > .row-wrap')].filter(e => e.getBoundingClientRect().width < least - 1).map(e => e.innerText.slice(0, 20)) }""")
@@ -2186,7 +2269,7 @@ def understand(g):
     stress.context.close()
 
 
-PARTS = {f.__name__: f for f in (commands, order, health, quiet, works, land, understand, rooms, environments, tv, zoom, sizes, instruments, calm, sound, late, places, quick, hands, permits, past, opening, looks, panels, replay, loss, unread, odd, consoles, keys, screens)}   # the longest first
+PARTS = {f.__name__: f for f in (commands, order, health, quiet, works, land, understand, rooms, environments, tv, zoom, repaint, sizes, instruments, calm, sound, late, places, quick, hands, permits, past, opening, looks, panels, replay, loss, unread, odd, consoles, keys, screens)}   # the longest first
 STAGED = {"environments", "commands", "unread", "sizes", "rooms", "instruments", "health", "works", "understand", "late", "order", "quiet", "calm", "sound", "quick", "consoles", "permits", "panels", "looks", "hands", "past", "opening", "odd"}
 OUT.mkdir(exist_ok=True)
 some = sys.argv[1:] or list(PARTS)

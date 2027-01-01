@@ -9,6 +9,7 @@ import { LEVEL_ROWS, digsOf, growMine, levelsOf } from "./mine.js";
 import { furnish, lay } from "./plans.js";
 import { Terminals } from "./terminals.js";
 import { joinWalls } from "./walls.js";
+import { differences, photo, together } from "./changes.js";
 
 const REST = 15 * 60 * 1000;   // how long a hall is kept for its project after the work there has ended, ms
 
@@ -37,8 +38,10 @@ export class World {
     this.greatSpots = [];
     this.dormSpots = [];
     this.infirmarySpots = [];
+    this.lodgeSpots = [];
     this.terminals = new Terminals(pid => growMine(this, pid));
-    this.changes = [];   // the tiles that changed since build(): { x, y, w, h }
+    this.changes = [];   // the last boxes of tiles that changed: { x, y, w, h }
+    this.gone = 0;       // so many boxes before them are forgotten
     this.gateSpot = { x: 41, y: 12 };
     // Hidden DawnLike guest (Platino) rests in a tiny sealed pocket in the far south-eastern bedrock
     this.platinoPos = { x: 80, y: 70 };
@@ -100,15 +103,23 @@ export class World {
   /** These tiles look different now. */
   touch(x, y, w = 1, h = 1) {
     const left = Math.max(0, x), top = Math.max(0, y);
-    this.changes.push({ x: left, y: top, w: Math.min(this.width, x + w) - left, h: Math.min(this.height, y + h) - top });
+    this._changed([{ x: left, y: top, w: Math.min(this.width, x + w) - left, h: Math.min(this.height, y + h) - top }]);
   }
 
-  /** What a painter has to paint again: the whole map after build(), else the boxes that changed since he asked last. */
+  _changed(boxes) {
+    this.changes.push(...boxes);
+    if (this.changes.length > 600) this.gone += this.changes.splice(0, 300).length;
+  }
+
+  /** So many changes there were up to now. */
+  get turn() { return this.gone + this.changes.length; }
+
+  /** What a painter has to paint again: the whole map the first time, else the boxes that changed since he asked last. The map can have become higher or lower since then. */
   news(painter) {
-    const whole = painter.version !== this.version;
-    const boxes = whole ? [{ x: 0, y: 0, w: this.width, h: this.height }] : this.changes.slice(painter.seen);
+    const whole = !(painter.version >= 0) || painter.seen < this.gone;
+    const boxes = whole ? [{ x: 0, y: 0, w: this.width, h: this.height }] : together(this.changes.slice(painter.seen - this.gone), this.height);
     painter.version = this.version;
-    painter.seen = this.changes.length;
+    painter.seen = this.turn;
     return { whole, boxes };
   }
 
@@ -194,7 +205,7 @@ export class World {
   /** Give every project a hall that needs one now or did so in the last minutes: a short break takes no room away.
    *  Keep occupied places in the rows we need. Reuse the halls that are dark for longest before opening another row.
    *  A row that is open is full, as long as there are projects for it. */
-  assignHalls(needed, force = false) {
+  assignHalls(needed, force = false, hallMetrics = null) {
     const now = this.clock(), last = id => this.needed.get(id) ?? 0;
     for (const [id, t] of this.needed) if (t === Infinity && !needed.has(id)) this.needed.set(id, now);
     for (const id of needed) {
@@ -215,6 +226,7 @@ export class World {
       if (order.length >= count) break;
       if (!order.includes(id)) order.push(id);
     }
+    if (hallMetrics && this._applyHallMetrics(hallMetrics)) force = true;
     return this.setHalls(order, force);
   }
 
@@ -252,6 +264,7 @@ export class World {
   }
 
   build() {
+    const before = this.version ? photo(this) : null, { turn } = this;
     this._layRows();
     this.crowded = false;
     const rows = this.hallRows;
@@ -270,6 +283,7 @@ export class World {
     this.greatSpots = [];
     this.dormSpots = [];
     this.infirmarySpots = [];
+    this.lodgeSpots = [];
     this.places = [];
 
     const rng = mulberry32(43701);
@@ -281,6 +295,7 @@ export class World {
 
     buildSurface(this, rng);
     this.worksSpot = null;
+    this.builtWorks = this.works;
     if (this.works) buildWorks(this);
     buildCommons(this);
     this._buildCorridor(rows);
@@ -294,7 +309,10 @@ export class World {
     this._shine();
     drawLimits(this);
     this._sanitizeSpots();
-    this.changes = [];
+    this.changes.length = turn - this.gone;   // what the rooms told while they were built is part of the difference
+    const boxes = before && differences(before, this);
+    if (boxes) this._changed(boxes);
+    else { this.gone += this.changes.length + 1; this.changes = []; }   // everybody has to paint the whole map
     this.version++;
   }
 
@@ -425,6 +443,7 @@ export class World {
     this.greatSpots = this.greatSpots.filter(ok);
     this.dormSpots = this.dormSpots.filter(ok);
     this.infirmarySpots = this.infirmarySpots.filter(ok);
+    this.lodgeSpots = this.lodgeSpots.filter(ok);
     for (const hall of this.halls.values()) {
       for (const k of Object.keys(hall.rooms)) {
         if (Array.isArray(hall.rooms[k])) hall.rooms[k] = hall.rooms[k].filter(ok);

@@ -46,9 +46,9 @@ The 14 instrument symbols in text are `console` `>` · `hammer` `T` · `book` `�
 
 ## World
 
-One level, seen from above, 84 tiles wide. A river crosses the surface. The road leads through the gate to the Great Hall. The dormitory is on its left, the hospital on its right. Including walls, the Great Hall is 42 × 11 tiles and each side room is 20 × 11. The dormitory has 64 bunks and the hospital 16 beds. A green cross marks the hospital rug. When occupied, the dormitory and hospital show head counts on the wall. The hospital sign is a green cross, in text a green `+`.
+One level, seen from above, 84 tiles wide. A river crosses the surface. The road leads through the gate to the Great Hall. The dormitory is on its left, the builders' room and behind it the hospital on its right. Including walls, the Great Hall is 42 × 11 tiles, the dormitory 20 × 11, the builders' room 9 × 11 and the hospital 12 × 11. The dormitory has 64 bunks and the hospital 12 beds. The four builders wait in their room at the bench, the fire and the table until a hall changes, run there, rebuild it and come back. A green cross marks the hospital rug. When occupied, the dormitory and hospital show head counts on the wall. The hospital sign is a green cross, in text a green `+`.
 
-Project halls start on the south wall of the Great Hall. They stand four to a row, two on either side of a four-tile corridor. The outer ones lie below the dormitory and the hospital, share a wall with the inner ones and are reached through them. Each measures 19 × 11 tiles including walls. Rows start 16 tiles apart, and three more for each further gallery of the deepest mine in the row.
+Project halls start on the south wall of the Great Hall. They stand four to a row, two on either side of a four-tile corridor. The outer ones lie below the dormitory and the right wing, share a wall with the inner ones and are reached through them. Each measures 19 × 11 tiles including walls. Rows start 16 tiles apart, and three more for each further gallery of the deepest mine in the row.
 
 The castle opens another row when a project needs a hall and all the halls are busy or were so in the last 15 minutes. The two at the corridor come first, then the outer ones. A hall stays lit while agents work, wait for the player or run commands in the background. A project keeps its hall for 15 minutes after its work there has ended, so that a short break does not take the room away. After that, the hall that has been dark for longest is given away first. When fewer rows suffice, projects in the last row can move into dark halls nearer the gate. The name on the wall, the stockpile and the mine belong to the project. When the name on a hall changes, a smith's hammer strikes the sign three times and forges the new name. With reduced motion turned on, the name changes at once.
 
@@ -128,7 +128,7 @@ The page makes the sound effects in `web/sound.js`. Work out of view sounds fart
 
 The panels use `web/fort.ttf` on a dark background. The ordinary page uses 16 px type, or 32 px from a window width of 1800 px. The text map uses CP437 tiles from `web/tiles.js` and the 16 colours of `web/palette.js`.
 
-Graphics use a 16 px grid. `tools/make_sprites.py` packs 473 named sprites into `web/gfx/sprites.png`. `web/sprites.js` gives their positions, frame counts and sizes. Joined walls surround the rooms. Ore and gems lie in the rough rock around the mines. Lamps, fires and consoles light the rooms. Dwarves face the way they walk. The console has four states, dark, running, green and red.
+Graphics use a 16 px grid. `tools/make_sprites.py` packs 477 named sprites into `web/gfx/sprites.png`. `web/sprites.js` gives their positions, frame counts and sizes. Joined walls surround the rooms. Ore and gems lie in the rough rock around the mines. Lamps, fires and consoles light the rooms. Dwarves face the way they walk. The console has four states, dark, running, green and red.
 
 **Hidden guest.** The castle includes DawnLike's Platino. The game gives no hint of its hiding place.
 
@@ -159,4 +159,4 @@ Graphics use a 16 px grid. `tools/make_sprites.py` packs 473 named sprites into 
 
 Unit coordinates are rounded tiles. `kind` is the current job and `shown` the job being acted out or the current job. `cmds` lists command numbers. `bubble` is an instrument, `think`, `block`, `permission`, `question` or null. `bubbles` gives the last drawn boxes and anchor points in pixels. `label` and `size` are the tool and token text that fit. Console `n` counts from zero within its mine. `key` identifies the command and `unit` its agent while the console is taken.
 
-Room kinds are `surface corridor great dormitory infirmary hall door levers forge library desk stockpile garden bed bell mine`. The code calls the hospital `infirmary`. The globe belongs to the library.
+Room kinds are `surface corridor great dormitory infirmary lodge hall door levers forge library desk stockpile garden bed bell mine`. The code calls the hospital `infirmary` and the builders' room `lodge`. The globe belongs to the library.

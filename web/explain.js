@@ -136,6 +136,7 @@ export const ROOM_TEXT = {
   racks:     { title: "LIMITS LEFT", body: "Ten barrels are a full limit. What a provider has used up is empty." },
   dormitory: { title: "DORMITORY",  body: "Agents that finished more than two hours ago sleep here. After twelve hours they leave." },
   infirmary: { title: "HOSPITAL",   body: "Agents whose last run failed lie here, with a red mark." },
+  lodge:     { title: "BUILDERS' ROOM", body: "The builders wait here. When a hall gets a new owner or a new plan, they run there and rebuild it." },
   corridor:  { title: "CORRIDOR",   body: "The way from the gate to all halls." },
   gate:      { title: "GATE",       body: "New agents come in here." },
   bridge:    { title: "BRIDGE",     body: "Crosses the brook to the gate." },
@@ -148,7 +149,7 @@ export const ROOM_TEXT = {
 };
 
 /** The places in the order of the help. */
-export const WORKSHOPS = ["forge", "library", "desk", "levers", "mine", "bell", "bed", "stockpile"], ROOMS = ["door", "garden", "great", "racks", "dormitory", "infirmary", "gate", "depot"], WORKS = ["mill", "cistern", "smelter"];
+export const WORKSHOPS = ["forge", "library", "desk", "levers", "mine", "bell", "bed", "stockpile"], ROOMS = ["door", "garden", "great", "racks", "dormitory", "infirmary", "lodge", "gate", "depot"], WORKS = ["mill", "cistern", "smelter"];
 
 const inRect = (x, y, r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
 

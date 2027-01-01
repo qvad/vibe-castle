@@ -8,7 +8,7 @@ import { World } from "./world.js";
 // Left, top, width and height of fixed commons/surface pictures, in tiles
 const FIXED = {
   hall: [21, 23, 20, 16], mine: [24, 34, 4, 4], door: [38, 27, 4, 3],
-  great: [29, 14, 4, 4], racks: [34, 13, 5, 4], dormitory: [3, 14, 4, 3], infirmary: [66, 13, 4, 4], gate: [38, 9, 8, 5], depot: [22, 5, 12, 5],
+  great: [29, 14, 4, 4], racks: [34, 13, 5, 4], dormitory: [3, 14, 4, 3], lodge: [63, 13, 4, 4], infirmary: [70, 13, 4, 4], gate: [38, 9, 8, 5], depot: [22, 5, 12, 5],
   mill: [46, 1, 8, 5], cistern: [55, 4, 8, 6], smelter: [71, 4, 5, 6],
   asks: [35, 25, 7, 4],
 };

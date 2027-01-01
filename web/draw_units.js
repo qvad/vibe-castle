@@ -200,106 +200,131 @@ function drawDeskQuill(ctx, px, py, u, tick, waiting) {
   ctx.restore();
 }
 
+/** What he holds or works with, in its own picture: [key, left, top, width, height in sixteenths of a tile, paint]. Null if there is nothing. */
+function propOf(drawer, r, u, { workingHere, watching, room, job, reading, searching, salt, tick, sc }, nowMs, allUnits) {
+  const { world, reducedMotion } = r;
+  // Great Hall social life (warming hands by the hearth or clinking tankards at feast tables)
+  if (!watching && !workingHere && !u.path.length && u.status === "done" && room?.kind === "great") {
+    const ry = Math.round(u.y);
+    if (ry <= 17) {
+      const beat = (tick + salt) & 3;
+      return [`warm|${beat}`, 2, 5, 12, 8, g => drawHearthWarm(g, 0, 0, sc, beat)];
+    }
+    if (ry !== 19 && ry !== 21) return null;
+    const buddy = allUnits && allUnits.find(o => o.id !== u.id && o.status === "done" && !o.path.length && Math.round(o.y) === ry && Math.abs(o.x - u.x) <= 1.6);
+    const phase = reducedMotion ? 0 : Math.floor((nowMs + (buddy ? Math.min(salt, buddy.id.charCodeAt(buddy.id.length - 1) || 0) : salt) * 410) / 480) % 10;
+    const raised = !reducedMotion && (phase === 1 || phase === 2), clink = raised && Boolean(buddy) && phase === 1;
+    const dir = buddy ? (buddy.x >= u.x ? 1 : -1) : u.facing;
+    return [`mug|${dir < 0 ? 0 : 1}|${raised ? 1 : 0}|${clink ? 1 : 0}`, -2, 1, 22, 15, g => drawTankard(g, 0, 0, sc, dir, raised, clink)];
+  }
+  // Living crew workshop props
+  if (!workingHere || !room) return null;
+  if (reading) {
+    const phase = Math.min(6, reducedMotion ? 10 : (tick + salt * 3) % 23);
+    return [`lectern|${phase}`, -2, 4, 20, 15, g => drawLectern(g, 0, 0, sc, phase)];
+  }
+  if (searching) {
+    const beat = (tick + salt) & 1;
+    return [`globe|${beat}`, 9, 3, 8, 8, g => {
+      // Astral cyan/blue glint while gazing at the web globe
+      g.save();
+      g.scale(sc, sc);
+      g.fillStyle = PAL.blue;
+      g.fillRect(11, 5, 4, 4);
+      g.fillStyle = beat ? PAL.cyan : "#fff6c8";
+      g.fillRect(12, 4, 2, 6);
+      g.fillRect(10, 6, 6, 2);
+      g.restore();
+    }];
+  }
+  if (room.kind === "forge" && job?.k === "edit") {
+    const lit = world.halls.get(u.project)?.fire !== "cold", phase = reducedMotion ? 3 : (tick + salt) % 9, dir = u.facing;
+    return [`hammer|${dir < 0 ? 0 : 1}|${phase}|${lit ? 1 : 0}`, -14, -10, 44, 26, g => drawForgeHammer(g, 0, 0, sc, dir, phase, lit)];
+  }
+  if (room.kind === "desk" && (!job || job.k === "think" || job.k === "wait")) {
+    const waits = job?.k === "wait", beat = (tick + salt) % (waits ? 2 : 7);
+    return [`quill|${waits ? 1 : 0}|${beat}`, 1, 6, 17, 11, g => drawDeskQuill(g, 0, 0, sc, beat, waits)];
+  }
+  if (room.kind === "levers" && job?.k === "tool") {
+    const beat = (tick >> 1) & 1;
+    return [`levers|${beat}`, 9, 3, 14, 14, g => drawer.big(g, "inst_levers", 0, Math.round(10 * sc), Math.round((4 + beat) * sc), sc * 0.65)];
+  }
+  return null;
+}
+
+/** Stamps a picture whose box is given in sixteenths of a tile. */
+function stampAt(ctx, bake, key, px, py, sc, x, y, w, h, paint) {
+  const ox = Math.floor(x * sc), oy = Math.floor(y * sc);
+  bake.make(ctx, key, px, py, ox, oy, Math.ceil((x + w) * sc) - ox, Math.ceil((y + h) * sc) - oy, paint);
+}
+
 export function drawDwarf(ctx, drawer, r, u, nowMs, allUnits = null, parentIds = null) {
-  const { world, sim, tile: t, camX, camY, reducedMotion } = r, sc = t / 16;
-  const anim = reducedMotion ? 0 : Math.floor(nowMs / 380), blinkOn = reducedMotion || Math.floor(nowMs / 420) % 2 === 0;
+  const { world, sim, tile: t, camX, camY, reducedMotion } = r, sc = t / 16, { bake } = drawer;
+  const anim = reducedMotion ? 0 : Math.floor(nowMs / 380);
   const tick = reducedMotion ? 0 : Math.floor(nowMs / 120);
   const pos = reforgeDrawPos(r, u, nowMs);
   const px = Math.round(pos.x * t - camX), py = Math.round(pos.y * t - camY);
   const prov = PROVIDERS.includes(u.provider) ? u.provider : "other", bed = pos.watching ? undefined : bedOf(world, u);
+  const refused = Boolean(u.blockEffect && u.blockEffect.until > sim.simTime);
 
   if (u.status === "waiting" && !u.path.length && sim.isPermissionWait(u)) {
     const dir = doorSide(world, u);
     drawer._spr(ctx, "guard", anim, px + 2 * dir * t, py, t, dir > 0);
     drawer._spr(ctx, "bars_gold", 0, px + dir * t, py, t);
-  } else if (u.blockEffect && u.blockEffect.until > sim.simTime) {
+  } else if (refused) {
     drawer._spr(ctx, "guard", anim, px + t, py, t, true);
     drawer._spr(ctx, "shield", 0, px + Math.floor(t * 0.65), py, t);
   }
 
   if (bed !== undefined) {
     drawer._spr(ctx, u.status === "failed" ? `fail_${prov}` : `sleep_${prov}`, 0, px, py + Math.round(bed * t / 16), t);
-  } else {
-    const workingHere = !pos.watching && !u.path.length && sim.stillWorks(u) && u.status !== "waiting" && !(u.blockEffect && u.blockEffect.until > sim.simTime);
-    const room = !u.path.length ? world.getRoom(Math.round(u.x), Math.round(u.y)) : null;
-    const job = sim.jobOf(u);
-    const reading = workingHere && room?.kind === "library" && (!job || job.k === "read");
-    const searching = workingHere && room?.kind === "library" && job?.k === "search";
-    const salt = u.id.charCodeAt(u.id.length - 1) || 0;
-
-    if (u.status === "waiting") {
-      ctx.globalAlpha = blinkOn ? 0.35 : 0.16;
-      ctx.fillStyle = PAL.yellow;
-      ctx.fillRect(px - 4, py - 4, t + 8, t + 8);
-    }
-    // A shadow under his feet, so that he stands out on every floor
-    const thick = Math.max(2, Math.floor(t * 0.2));
-    ctx.globalAlpha = 0.5;
-    ctx.fillStyle = "#09070d";
-    ctx.fillRect(px + 1, py + t - thick, t - 2, thick);
-    ctx.globalAlpha = 1;
-    if (reading) drawReadingArms(ctx, px, py, sc);
-    const frame = u.path.length && !reducedMotion ? Math.floor(nowMs / 240) : anim;
-    drawer._spr(ctx, `${u.parent ? "app" : "dwarf"}_${prov}`, frame, px, py, t, u.facing < 0, u.status === "stopped" ? 0.55 : 1);
-
-    // Veteran gold cap trim for deep-context or high-output dwarves
-    if (isVeteran(u)) drawVeteranTrim(ctx, px, py, sc);
-
-    // Checkpoint crate carried overhead while delivering to stockpile
-    if (job?.k === "store" && u.status !== "waiting") {
-      drawCarriedCrate(ctx, px, py, sc, salt, u.path.length && !reducedMotion ? (frame & 1) : 0);
-    }
-
-    // Master/subagent guild sash badge
-    const sash = (parentIds || allUnits) ? swarmColor(u, allUnits, parentIds) : null;
-    if (sash) {
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = "#140c1c";
-      ctx.fillRect(Math.round(px + 1 * sc), Math.round(py + 6 * sc), Math.max(3, Math.round(4 * sc)), Math.max(3, Math.round(4 * sc)));
-      ctx.fillStyle = sash;
-      ctx.fillRect(Math.round(px + 2 * sc), Math.round(py + 7 * sc), Math.max(2, Math.round(2 * sc)), Math.max(2, Math.round(2 * sc)));
-    }
-
-    // Great Hall social life (warming hands by the hearth or clinking tankards at feast tables)
-    if (!pos.watching && !workingHere && !u.path.length && u.status === "done" && room?.kind === "great") {
-      const ry = Math.round(u.y);
-      if (ry <= 17) {
-        drawHearthWarm(ctx, px, py, sc, tick + salt);
-      } else if (ry === 19 || ry === 21) {
-        const buddy = allUnits && allUnits.find(o => o.id !== u.id && o.status === "done" && !o.path.length && Math.round(o.y) === ry && Math.abs(o.x - u.x) <= 1.6);
-        const phase = reducedMotion ? 0 : Math.floor((nowMs + (buddy ? Math.min(salt, buddy.id.charCodeAt(buddy.id.length - 1) || 0) : salt) * 410) / 480) % 10;
-        const raised = !reducedMotion && (phase === 1 || phase === 2);
-        const dir = buddy ? (buddy.x >= u.x ? 1 : -1) : u.facing;
-        drawTankard(ctx, px, py, sc, dir, raised, raised && Boolean(buddy) && phase === 1);
-      }
-    }
-
-    // Living crew workshop props
-    if (workingHere && room) {
-      if (reading) {
-        drawLectern(ctx, px, py, sc, reducedMotion ? 10 : (tick + salt * 3) % 23);
-      } else if (searching) {
-        // Astral cyan/blue glint while gazing at the web globe
-        ctx.save();
-        ctx.translate(px, py);
-        ctx.scale(sc, sc);
-        ctx.fillStyle = PAL.blue;
-        ctx.fillRect(11, 5, 4, 4);
-        ctx.fillStyle = ((tick + salt) & 1) ? PAL.cyan : "#fff6c8";
-        ctx.fillRect(12, 4, 2, 6);
-        ctx.fillRect(10, 6, 6, 2);
-        ctx.restore();
-      } else if (room.kind === "forge" && job?.k === "edit") {
-        const hall = world.halls.get(u.project);
-        drawForgeHammer(ctx, px, py, sc, u.facing, reducedMotion ? 3 : (tick + salt) % 9, hall?.fire !== "cold");
-      } else if (room.kind === "desk" && (!job || job.k === "think" || job.k === "wait")) {
-        drawDeskQuill(ctx, px, py, sc, tick + salt, job?.k === "wait");
-      } else if (room.kind === "levers" && job?.k === "tool") {
-        drawer.big(ctx, "inst_levers", 0, Math.round(px + 10 * sc), Math.round(py + (4 + ((tick >> 1) & 1)) * sc), sc * 0.65);
-      }
-    }
+    return;
   }
-  ctx.globalAlpha = 1;
+  const workingHere = !pos.watching && !u.path.length && sim.stillWorks(u) && u.status !== "waiting" && !refused;
+  const room = !u.path.length ? world.getRoom(Math.round(u.x), Math.round(u.y)) : null;
+  const job = sim.jobOf(u);
+  const reading = workingHere && room?.kind === "library" && (!job || job.k === "read");
+  const searching = workingHere && room?.kind === "library" && job?.k === "search";
+  const salt = u.id.charCodeAt(u.id.length - 1) || 0;
+
+  if (u.status === "waiting") {
+    ctx.globalAlpha = reducedMotion || Math.floor(nowMs / 420) % 2 === 0 ? 0.35 : 0.16;
+    ctx.fillStyle = PAL.yellow;
+    ctx.fillRect(px - 4, py - 4, t + 8, t + 8);
+    ctx.globalAlpha = 1;
+  }
+  const frame = (u.path.length && !reducedMotion ? Math.floor(nowMs / 240) : anim) & 1;
+  const veteran = isVeteran(u), flip = u.facing < 0, pale = u.status === "stopped";
+  // Checkpoint crate carried overhead while delivering to stockpile
+  const crate = job?.k === "store" && u.status !== "waiting" ? salt % CRATE_COLORS.length : -1, bob = crate >= 0 && u.path.length && !reducedMotion ? frame : 0;
+  // Master/subagent guild sash badge
+  const sash = (parentIds || allUnits) ? swarmColor(u, allUnits, parentIds) : null;
+  const body = `${u.parent ? "app" : "dwarf"}_${prov}`, key = `${body}|${frame}${flip ? 1 : 0}${pale ? 1 : 0}${veteran ? 1 : 0}${reading ? 1 : 0}${bob}|${crate}|${sash || ""}`;
+  if (!bake.put(ctx, key, px, py)) {
+    stampAt(ctx, bake, key, px, py, sc, -3, -6, 22, 23, g => {
+      // A shadow under his feet, so that he stands out on every floor
+      const thick = Math.max(2, Math.floor(t * 0.2));
+      g.globalAlpha = 0.5;
+      g.fillStyle = "#09070d";
+      g.fillRect(1, t - thick, t - 2, thick);
+      g.globalAlpha = 1;
+      if (reading) drawReadingArms(g, 0, 0, sc);
+      drawer._spr(g, body, frame, 0, 0, t, flip, pale ? 0.55 : 1);
+      // Veteran gold cap trim for deep-context or high-output dwarves
+      g.globalAlpha = pale ? 0.55 : 1;
+      if (veteran) drawVeteranTrim(g, 0, 0, sc);
+      if (crate >= 0) drawCarriedCrate(g, 0, 0, sc, crate, bob);
+      g.globalAlpha = 1;
+      if (sash) {
+        g.fillStyle = "#140c1c";
+        g.fillRect(Math.round(sc), Math.round(6 * sc), Math.max(3, Math.round(4 * sc)), Math.max(3, Math.round(4 * sc)));
+        g.fillStyle = sash;
+        g.fillRect(Math.round(2 * sc), Math.round(7 * sc), Math.max(2, Math.round(2 * sc)), Math.max(2, Math.round(2 * sc)));
+      }
+    });
+  }
+  const prop = propOf(drawer, r, u, { workingHere, watching: pos.watching, room, job, reading, searching, salt, tick, sc }, nowMs, allUnits);
+  if (prop && !bake.put(ctx, prop[0], px, py)) stampAt(ctx, bake, prop[0], px, py, sc, prop[1], prop[2], prop[3], prop[4], prop[5]);
 }
 
 /** The bubbles of the dwarves in sight, and what no bubble may cover: the dwarves, the bars and the guard. */

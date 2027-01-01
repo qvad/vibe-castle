@@ -101,9 +101,7 @@ export class Simulation {
     const needed = new Set();
     for (const u of this.activeUnits.values()) if (this.needsHall(u)) needed.add(u.project);
     const before = this.world.projectOrder;
-    const assigned = this.world.assignHalls(needed);
-    const metricsChanged = !assigned && this.world.syncHallMetrics(this.hallMetrics());
-    if (!assigned && !metricsChanged) return;
+    if (!this.world.assignHalls(needed, false, this.hallMetrics())) return;
     for (const u of this.activeUnits.values()) {
       this._syncUnitConsole(u);
       this._resettle(u, before);
@@ -355,21 +353,33 @@ export class Simulation {
   /** The context of the agents at work. It grows with every call. Who works and is missing here has none that is known, as after a change of the model. */
   applyContext(sizes) {
     if (this.held) return;
+    this._takeContext(sizes);
+    this._reforge();
+  }
+
+  _takeContext(sizes) {
     for (const [id, u] of this.liveUnits) {
       if (sizes[id] || u.status === "working" || u.status === "waiting") {
         if (sizes[id]) this._checkCompaction(u, sizes[id]);
         u.ctx = sizes[id] || null;
       }
     }
-    if (this.world.syncHallMetrics(this.hallMetrics())) {
-      const before = this.world.projectOrder;
-      for (const u of this.activeUnits.values()) { this._syncUnitConsole(u); this._resettle(u, before); }
-    }
+  }
+
+  /** Halls whose threads have changed enough get another look. */
+  _reforge() {
+    if (!this.world.syncHallMetrics(this.hallMetrics())) return;
+    const before = this.world.projectOrder;
+    for (const u of this.activeUnits.values()) { this._syncUnitConsole(u); this._resettle(u, before); }
   }
 
   /** Live updates to PR status, cache warmth, plan milestones, branch and diff size. */
   applyMeta(map) {
     if (this.held || !map) return;
+    if (this._takeMeta(map)) this._reforge();
+  }
+
+  _takeMeta(map) {
     let touched = false;
     for (const [id, m] of Object.entries(map)) {
       const u = this.liveUnits.get(id);
@@ -379,13 +389,11 @@ export class Simulation {
       }
       touched = true;
     }
-    if (touched && this.world.syncHallMetrics(this.hallMetrics())) {
-      const before = this.world.projectOrder;
-      for (const u of this.activeUnits.values()) { this._syncUnitConsole(u); this._resettle(u, before); }
-    }
+    return touched;
   }
 
-  applyEvents(events) {
+  /** What came with the events, the sizes of the contexts and the news of the threads, is taken before the halls are built: one build does for all. */
+  applyEvents(events, sizes = null, meta = null) {
     if (this.held) { this._queuedEvents = [...this._queuedEvents, ...events].slice(-300); return; }
     for (const ev of events) {
       if (ev.t && ev.t > this.now) this.now = ev.t;
@@ -517,6 +525,8 @@ export class Simulation {
         if ((current || acted || ev.job) && u.status === "working") routeUnit(this, u);
       }
     }
+    if (sizes) this._takeContext(sizes);   // after the events, which tell who is still at work
+    if (meta) this._takeMeta(meta);
     if (events.length) this.syncHalls();
   }
 

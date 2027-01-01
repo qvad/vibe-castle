@@ -78,8 +78,8 @@ export function placeBubbles(items, viewW, viewH, dwarfBoxes, signBoxes = []) {
         nearPlaced.push(p);
       }
     }
-    let bestCost = Infinity, bestX = 0, bestY = 0, bestW = 0, bestSpot = 0, bestTail = null, bestForm = it.forms[0];
-    const evalSpot = (sx, sy, w, less, form, spot) => {
+    let bestCost = Infinity, bestX = 0, bestY = 0, bestW = 0, bestSpot = 0, bestTail = null, bestForm = 0;
+    const evalSpot = (sx, sy, w, less, spot) => {
       const x = Math.round(clamp(sx, 3, viewW - w - 3)), y = Math.round(clamp(sy, 3, viewH - h - 3));
       const tx1 = clamp(Math.round(it.ax), x + 6, x + w - 6);
       let ty1, tx2, ty2, lx1 = tx1;
@@ -109,26 +109,26 @@ export function placeBubbles(items, viewW, viewH, dwarfBoxes, signBoxes = []) {
         if (cost >= bestCost) return;
       }
       bestCost = cost; bestX = x; bestY = y; bestW = w; bestSpot = spot;
-      bestTail = [lx1, ty1, tx2, ty2]; bestForm = form;
+      bestTail = [lx1, ty1, tx2, ty2]; bestForm = less;
     };
     for (let less = 0; less < it.forms.length; less++) {
       if (24 * less - 10 >= bestCost) break;
       const form = it.forms[less], w = form.w;
       let n = 0;
-      for (let s = 0; s < SHIFTS.length; s++) evalSpot(it.ax - w / 2 + SHIFTS[s] * w, topBase, w, less, form, n++);
+      for (let s = 0; s < SHIFTS.length; s++) evalSpot(it.ax - w / 2 + SHIFTS[s] * w, topBase, w, less, n++);
       const sideY0 = it.ay + (it.tile - h) / 2, sideL = it.ax - it.tile / 2 - gap - w, sideR = it.ax + it.tile / 2 + gap;
-      evalSpot(sideL, sideY0, w, less, form, n++);
-      evalSpot(sideR, sideY0, w, less, form, n++);
-      evalSpot(sideL, it.ay, w, less, form, n++);
-      evalSpot(sideR, it.ay, w, less, form, n++);
-      for (let s = 0; s < SHIFTS.length; s++) evalSpot(it.ax - w / 2 + SHIFTS[s] * w, botBase, w, less, form, n++);
+      evalSpot(sideL, sideY0, w, less, n++);
+      evalSpot(sideR, sideY0, w, less, n++);
+      evalSpot(sideL, it.ay, w, less, n++);
+      evalSpot(sideR, it.ay, w, less, n++);
+      for (let s = 0; s < SHIFTS.length; s++) evalSpot(it.ax - w / 2 + SHIFTS[s] * w, botBase, w, less, n++);
       for (let storey = 1; storey <= 2; storey++) {
         const sy = topBase - storey * (h + 6);
-        for (let s = 0; s < SHIFTS.length; s++) evalSpot(it.ax - w / 2 + SHIFTS[s] * w, sy, w, less, form, n++);
+        for (let s = 0; s < SHIFTS.length; s++) evalSpot(it.ax - w / 2 + SHIFTS[s] * w, sy, w, less, n++);
       }
       for (let storey = 1; storey <= 2; storey++) {
         const sy = botBase + storey * (h + 6);
-        for (let s = 0; s < SHIFTS.length; s++) evalSpot(it.ax - w / 2 + SHIFTS[s] * w, sy, w, less, form, n++);
+        for (let s = 0; s < SHIFTS.length; s++) evalSpot(it.ax - w / 2 + SHIFTS[s] * w, sy, w, less, n++);
       }
     }
     const [tx1, ty1, tx2, ty2] = bestTail || tailCoords(it, bestX, bestY, bestW);
@@ -137,31 +137,85 @@ export function placeBubbles(items, viewW, viewH, dwarfBoxes, signBoxes = []) {
       cost: bestCost, x: bestX, y: bestY, w: bestW, cx: bestX + bestW / 2, spot: bestSpot,
       tail: [tx1, ty1, tx2, ty2],
       lx: Math.min(tx1, tx2) - 2, ly: Math.min(ty1, ty2), lw: Math.abs(tx2 - tx1) + 4, lh: Math.abs(ty2 - ty1),
-      label: bestForm.label, size: bestForm.size,
+      form: bestForm, label: it.forms[bestForm].label, size: it.forms[bestForm].size,
     }));
   }
   return placed;
 }
 
+const inputs = { old: [], now: [], placed: [] };
+
+/** The places of the bubbles. While nobody moves and nothing new is said, they stay where they were in the last frame. */
+function places(r, items, bodies, signs) {
+  const { old, now } = inputs;
+  now.length = 0;
+  now.push(r.world, r.viewW, r.viewH, items.length);
+  for (const it of items) {
+    now.push(it.u.id, it.u.bubbleSpot, it.ax, it.ay, it.top, it.tile, it.prio, it.h);
+    for (const f of it.forms) now.push(f.w);
+  }
+  for (const b of bodies) now.push(b.x, b.y, b.w, b.h);
+  for (const b of signs) now.push(b.x, b.y, b.w, b.h);
+  const same = old.length === now.length && now.every((v, i) => v === old[i]);
+  inputs.old = now; inputs.now = old;
+  if (!same) return inputs.placed = placeBubbles(items, r.viewW, r.viewH, bodies, signs);
+  const fresh = new Map(items.map(it => [it.u.id, it]));
+  return inputs.placed = inputs.placed.map(b => {
+    const it = fresh.get(b.u.id), form = it.forms[b.form];
+    return Object.assign(it, { cost: b.cost, x: b.x, y: b.y, w: b.w, cx: b.cx, spot: b.spot, form: b.form, tail: b.tail, lx: b.lx, ly: b.ly, lw: b.lw, lh: b.lh, label: form.label, size: form.size });
+  });
+}
+
 /** Places and draws the bubbles. Leaves a list of them in r.lastBubbles. */
 export function drawBubbles(ctx, drawer, r, nowMs, { items, bodies }, text) {
-  const plates = platesOf(r), placed = placeBubbles(items, r.viewW, r.viewH, bodies, [...collectSignBoxes(r), ...plates]);
+  const plates = platesOf(r), placed = places(r, items, bodies, [...collectSignBoxes(r), ...plates]);
   r.lastBubbles = placed.map(({ u, num, kind, label, size, x, y, w, h, ax, ay }) => ({ id: u.id, num, kind, label, size, x, y, w, h, ax, ay }));
   const lit = r.reducedMotion || Math.floor(nowMs / 420) % 2 === 0;
   ctx.globalAlpha = 1;
   ctx.font = "16px Fort, monospace";
   ctx.textBaseline = "middle";
   ctx.textAlign = "left";
+  const bake = !text && (!document.fonts || document.fonts.status === "loaded") ? drawer.bake : null;
   for (const { num, x, y, w, h } of plates) {
-    frame(ctx, x, y, w, h, 1, PAL.gray, INK);
-    letters(ctx, String(num), x + 3, y + h / 2 + 1, PAL.yellow);
+    const key = `plate|${num}`, paint = g => {
+      fontOf(g);
+      frame(g, 0, 0, w, h, 1, PAL.gray, INK);
+      letters(g, String(num), 3, h / 2 + 1, PAL.yellow);
+    };
+    stamp(ctx, bake, key, x, y, -1, -1, w + 2, h + 2, paint);
   }
   for (const b of placed) {
     b.needsYou = b.kind === "permission" || b.kind === "question";
     b.color = b.kind === "block" ? PAL.red : b.needsYou ? PAL.yellow : PAL[PROVIDER_COLOR[b.u.provider] || "gray"];
     drawTail(ctx, b);
   }
-  for (const b of placed) drawBubble(ctx, drawer, r, nowMs, b, b.needsYou && lit, text);
+  for (const b of placed) {
+    const light = b.needsYou && lit, { fill } = b, e = b.icon / 16;
+    let quiet = false, dots = 0;
+    if (b.kind === "think") {
+      quiet = !b.u.job && r.sim.simTime - (b.u.last || b.u.since) >= 600000;
+      dots = r.reducedMotion ? 3 : 1 + Math.floor(nowMs / 650) % 3;
+    }
+    const bar = fill && fill.pct != null ? Math.max(e, Math.round((b.w - 4 * e) * fill.share)) : -1;
+    const key = `bubble|${b.w}|${b.h}|${b.kind}|${b.inst || ""}|${b.num ?? ""}|${b.label}|${b.size}|${b.color}|${light ? 1 : 0}|${bar}|${fill ? fill.color : ""}|${quiet ? 1 : 0}${dots}`;
+    stamp(ctx, bake, key, b.x, b.y, -e, -e, b.w + 2 * e, b.h + 2 * e, g => { fontOf(g); drawBubble(g, drawer, b, light, bar, quiet, dots, text); });
+  }
+}
+
+function fontOf(ctx) {
+  ctx.font = "16px Fort, monospace";
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "left";
+}
+
+function stamp(ctx, bake, key, x, y, ox, oy, w, h, paint) {
+  if (bake) {
+    if (!bake.put(ctx, key, x, y)) bake.make(ctx, key, x, y, ox, oy, w, h, paint);
+    return;
+  }
+  ctx.translate(x, y);
+  paint(ctx);
+  ctx.translate(-x, -y);
 }
 
 function drawTail(ctx, { tail: [x, y, x2, y2], h, color }) {
@@ -197,11 +251,11 @@ function letters(ctx, words, x, middle, color) {
   ctx.fillText(words, x, middle);
 }
 
-function drawBubble(ctx, drawer, r, nowMs, b, lit, text) {
-  const { x, y, w, h, kind, inst, u, num, label, size, fill, icon, color } = b, pad = icon / 8, e = pad / 2, middle = y + pad + icon / 2;
-  frame(ctx, x, y, w, h, e, color, lit ? PAL.yellow : kind === "block" ? "#442434" : INK);
+function drawBubble(ctx, drawer, b, lit, bar, quiet, dots, text) {
+  const { w, h, kind, inst, num, label, size, fill, icon, color } = b, pad = icon / 8, e = pad / 2, middle = pad + icon / 2;
+  frame(ctx, 0, 0, w, h, e, color, lit ? PAL.yellow : kind === "block" ? "#442434" : INK);
 
-  let left = x + pad;
+  let left = pad;
   if (num != null) {
     letters(ctx, String(num), left, middle + 1, lit ? INK : PAL.yellow);
     left += String(num).length * 8 + pad / 2;
@@ -211,20 +265,19 @@ function drawBubble(ctx, drawer, r, nowMs, b, lit, text) {
     if (label) letters(ctx, label, right, middle + 1 - rows, lit ? INK : PAL.white);
     if (size) letters(ctx, size, right, middle + 1 + rows, lit ? INK : PAL[fill.color]);
   }
-  if (fill && fill.pct != null) {
-    const long = w - 2 * pad, low = y + h - 2 * pad + e;
+  if (bar >= 0) {
+    const low = h - 2 * pad + e;
     ctx.fillStyle = lit ? "#854c30" : PAL.dgray;
-    ctx.fillRect(x + pad, low, long, pad);
+    ctx.fillRect(pad, low, w - 2 * pad, pad);
     ctx.fillStyle = PAL[fill.color === "white" ? "green" : fill.color];
-    ctx.fillRect(x + pad, low, Math.max(e, Math.round(long * fill.share)), pad);
+    ctx.fillRect(pad, low, bar, pad);
   }
   if (kind === "think") {
-    const quiet = !u.job && r.sim.simTime - (u.last || u.since) >= 600000, dots = r.reducedMotion ? 3 : 1 + Math.floor(nowMs / 650) % 3;
     ctx.fillStyle = quiet ? PAL.yellow : PAL.white;
     for (let d = 0; d < dots; d++) ctx.fillRect(left + (2 + 5 * d) * e, middle - e, 3 * e, 3 * e);
     return;
   }
-  const info = INSTRUMENTS[kind === "block" ? inst || "console" : kind] || INSTRUMENTS.levers, top = y + pad;
+  const info = INSTRUMENTS[kind === "block" ? inst || "console" : kind] || INSTRUMENTS.levers, top = pad;
   if (text) {
     const glyph = { permission: G.EXCL, question: G.QUEST }[kind] ?? info.glyph, ink = lit ? "black" : b.needsYou ? "yellow" : info.color;
     ctx.drawImage(drawer.atlas.get(ink) || drawer.atlas.get("white"), glyph * 8, 0, 8, 8, left, top, icon, icon);

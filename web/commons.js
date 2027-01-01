@@ -1,4 +1,4 @@
-// The rooms that all projects share: the Great Hall with its feast tables and the barrels of the limits, the dormitory, the infirmary.
+// The rooms that all projects share: the Great Hall with its feast tables and the barrels of the limits, the dormitory, the infirmary, the builders' room.
 import { G } from "./palette.js";
 import { leftOf, providerOf } from "./names.js";
 import { furnish, lay } from "./plans.js";
@@ -6,7 +6,9 @@ import { furnish, lay } from "./plans.js";
 /** The Great Hall, its interior from x 22 to 61. The right half is the mirror image of the left half. */
 export const GREAT = { x: 21, y: 13, w: 42, h: 11 };
 export const DORM = { x: 2, y: 13, w: 20, h: 11 };
-export const INFIRMARY = { x: 62, y: 13, w: 20, h: 11 };
+/** The builders have the near part of the right wing, so that they are out of the door at once. The sick lie behind it, away from the noise. */
+export const LODGE = { x: 62, y: 13, w: 9, h: 11 };
+export const INFIRMARY = { x: 70, y: 13, w: 12, h: 11 };
 /** Where the racks of the limits stand. The ones beside the way in are filled first. */
 const RACKS = [34, 45, 23, 56];
 
@@ -30,12 +32,14 @@ export function buildCommons(world) {
   // The Great Hall comes last, so that the walls between it and its neighbours are its own
   world.room(DORM, "dormitory", null, "dorm", "dblue");
   world.room(INFIRMARY, "infirmary", null, "infirm", "dred");
+  world.room(LODGE, "lodge", null, "0", "dyellow");
   world.room(GREAT, "great", null, "great", "dyellow");
   const open = (x, y) => world.setTile(x, y, G.FDOT, "dgray", { walk: true, kind: "great", proj: null });
   for (let x = 40; x <= 43; x++) { open(x, GREAT.y); open(x, GREAT.y + GREAT.h - 1); }
-  for (let y = 17; y <= 19; y++) { open(21, y); open(62, y); }
+  for (let y = 17; y <= 19; y++) { open(21, y); open(62, y); world.setTile(70, y, G.FDOT, "dgray", { walk: true, kind: "lodge", proj: null }); }
 
   buildDormitory(world);
+  buildLodge(world);
   buildInfirmary(world);
   buildGreatHall(world);
 }
@@ -86,20 +90,35 @@ function buildDormitory(world) {
   world.signs.push({ heads: "dormitory", ink: "blue", glyph: "z", picture: "sign_bed", cx: 12, x: 10, y: 13, w: 4 });
 }
 
+/** Where the builders wait for the next hall: their bench with hats and plans, a fire, a table, and what they build with. */
+function buildLodge(world) {
+  furnish(world, "workbench", 63, 14);
+  furnish(world, "fireplace", 66, 14);
+  world.addLight(68, 15.2, 7, LODGE);
+  furnish(world, "rug_green", 66, 16);
+  furnish(world, "timber_stack", 63, 21);
+  furnish(world, "crew_table", 67, 21);   // one tile stays free beside it, for the way to the stools
+  world.addLight(68.5, 21, 5.5, LODGE);
+  for (const x of [67, 69]) furnish(world, "chair_high", x, 20);
+  for (const x of [67, 69]) furnish(world, "stool", x, 22);
+  // The first four places are apart from each other. They keep out of the way from the Great Hall to the hospital.
+  world.lodgeSpots.push({ x: 67, y: 16, face: 1 }, { x: 64, y: 16, face: -1, bench: true }, { x: 69, y: 20, face: -1 }, { x: 67, y: 22, face: 1 },
+    { x: 69, y: 16, face: -1 }, { x: 65, y: 16, face: -1, bench: true }, { x: 67, y: 20, face: 1 }, { x: 69, y: 22, face: -1 });
+}
+
 function buildInfirmary(world) {
-  furnish(world, "cross_rug", 70, 17);
-  furnish(world, "medicine", 71, 14);
-  furnish(world, "healer", 70, 21);
-  for (const y of [14, 21]) {
-    for (const x of [69, 74, 67, 76, 65, 78, 63, 80]) {
+  furnish(world, "cross_rug", 74, 17);
+  furnish(world, "medicine", 75, 14);
+  furnish(world, "healer", 74, 21);
+  for (const x of [71, 73, 78, 80, 72, 79]) {
+    for (const y of [14, 21]) {
       furnish(world, "cot", x, y);
       world.infirmarySpots.push({ x, y });
     }
   }
-  for (const x of [64, 68, 75, 79]) furnish(world, "plant_red", x, 14);
-  lamps(world, INFIRMARY, [[66, 21], [77, 21]]);
-  world.addLight(72, 16, 7, INFIRMARY);
-  world.signs.push({ heads: "infirmary", ink: "green", glyph: "+", picture: "sign_cross", cx: 72, x: 70, y: 13, w: 4 });
+  lamps(world, INFIRMARY, [[74, 14], [77, 14]]);
+  world.addLight(76, 19, 7, INFIRMARY);
+  world.signs.push({ heads: "infirmary", ink: "green", glyph: "+", picture: "sign_cross", cx: 76, x: 74, y: 13, w: 4 });
 }
 
 /** The barrels that show what is left of the limits. A place without a limit holds the larder of the Great Hall. */

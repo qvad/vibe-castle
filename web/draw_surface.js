@@ -1,4 +1,5 @@
 // The surface is painted in native 16 px units, then enlarged by whole steps.
+import { whenLost } from "./bake.js";
 import { drawBoard, drawWorksTiles } from "./works_draw.js";
 import { BANNERS, SLITS, nextTask } from "./surface.js";
 import { PAL } from "./palette.js";
@@ -12,8 +13,9 @@ const deep = "#30346d", blue = "#597dce", cyan = "#6dc2ca";
 const noise = n => ((Math.imul(n, 2654435761) >>> 16) ^ n * 31) & 255;
 
 function brush(ctx) {
+  let last;
   return (color, x, y, w = 1, h = 1) => {
-    ctx.fillStyle = color;
+    if (color !== last) ctx.fillStyle = last = color;
     ctx.fillRect(x, y, w, h);
   };
 }
@@ -183,76 +185,128 @@ function castle(rect, spr, world) {
   for (const x of BANNERS) spr("banner", x, 11);
 }
 
+let surfaceCache = null;
+let portcullisCache = null;
+whenLost(() => { surfaceCache = portcullisCache = null; });
+
 export function drawSurfaceStatic(ctx, drawer, world, t) {
   if (!world.towers) return; // The sprite sheet can arrive before the first state.
+  const key = `${world.width}|${world.works ? 1 : 0}|${drawer.ready ? 1 : 0}`;
+  if (drawer.ready && surfaceCache?.key === key) {
+    ctx.drawImage(surfaceCache.canvas, 0, 0, world.width * t, SURFACE_ROWS * t);
+    return;
+  }
+  const paintInto = (target) => {
+    const rect = brush(target);
+    const spr = (name, x, y, flip) => drawer._spr(target, name, 0, x * 16, y * 16, 16, flip);
+    for (let y = 0; y < 11; y++) for (let x = 0; x < world.width; x++) {
+      spr("floor_grass0", x, y);
+      const f = world.furn[world.idx(x, y)];
+      if (f && /^(tree|grass|flower|stones)/.test(f)) spr(f, x, y);
+    }
+    brook(rect, world.works);
+    road(rect);
+    crossing(rect, spr);
+    platform(rect, spr, world);
+    if (world.works) {
+      for (let x = 45; x < 83; x++) for (let y = 0; y < 10; y++) {
+        const i = world.idx(x, y);
+        if (world.roomKind[i] === null && world.furn[i] !== "tower") spr(world.furn[i], x, y);
+      }
+      // Recess the bearing in the mill wall behind the moving spokes.
+      rect(ink, 735, 32, 50, 32);
+      for (let i = 0; i < 8; i++) {
+        rect(plum, 736 + i * 6, 33, 5, 29);
+        rect(wood, 736 + i * 6, 33, 1, 29);
+      }
+      rect(ink, 736, 51, 48, 10);
+      rect(wood, 736, 52, 48, 6);
+      rect(oak, 736, 52, 48);
+      rect(iron, 754, 50, 12, 12);
+      // Hip the two ends of the roof and finish the eaves with a heavy beam.
+      for (let j = 0; j < 24; j++) {
+        const w = 12 - (j >> 1);
+        for (const x of [720, 848 - w]) rect("#2b4c21", x, j, w);
+        for (const x of [720 + w, 845 - w]) {
+          rect(ink, x - 1, j, 5);
+          rect(oak, x, j, 3);
+        }
+      }
+      rect(ink, 720, 29, 128, 3);
+      rect(wood, 721, 29, 126);
+      rect(ink, 845, 32, 3, 32);
+      rect(wood, 845, 33, 2, 25);
+      rect(ink, 880, 80, 1, 80);
+      rect(ink, 1007, 80, 1, 80);
+      rect(ink, 896, 95, 80);
+      rect(ink, 1024, 64, 1, 96);
+      rect(ink, 1327, 64, 1, 96);
+    }
+    for (let x = 40; x <= 43; x++) for (let y = 10; y <= 12; y++) spr("floor_corridor", x, y);
+    castle(rect, spr, world);
+  };
+  if (drawer.ready && typeof document !== "undefined") {
+    const cv = document.createElement("canvas");
+    cv.width = world.width * 16;
+    cv.height = SURFACE_ROWS * 16;
+    const g = cv.getContext("2d");
+    g.imageSmoothingEnabled = false;
+    paintInto(g);
+    surfaceCache = { key, canvas: cv };
+    ctx.drawImage(cv, 0, 0, world.width * t, SURFACE_ROWS * t);
+    return;
+  }
   ctx.save();
   ctx.scale(t / 16, t / 16);
-  const rect = brush(ctx);
-  const spr = (name, x, y, flip) => drawer._spr(ctx, name, 0, x * 16, y * 16, 16, flip);
-  for (let y = 0; y < 11; y++) for (let x = 0; x < world.width; x++) {
-    spr("floor_grass0", x, y);
-    const f = world.furn[world.idx(x, y)];
-    if (f && /^(tree|grass|flower|stones)/.test(f)) spr(f, x, y);
-  }
-  brook(rect, world.works);
-  road(rect);
-  crossing(rect, spr);
-  platform(rect, spr, world);
-  if (world.works) {
-    for (let x = 45; x < 83; x++) for (let y = 0; y < 10; y++) {
-      const i = world.idx(x, y);
-      if (world.roomKind[i] === null && world.furn[i] !== "tower") spr(world.furn[i], x, y);
-    }
-    // Recess the bearing in the mill wall behind the moving spokes.
-    rect(ink, 735, 32, 50, 32);
-    for (let i = 0; i < 8; i++) {
-      rect(plum, 736 + i * 6, 33, 5, 29);
-      rect(wood, 736 + i * 6, 33, 1, 29);
-    }
-    rect(ink, 736, 51, 48, 10);
-    rect(wood, 736, 52, 48, 6);
-    rect(oak, 736, 52, 48);
-    rect(iron, 754, 50, 12, 12);
-    // Hip the two ends of the roof and finish the eaves with a heavy beam.
-    for (let j = 0; j < 24; j++) {
-      const w = 12 - (j >> 1);
-      for (const x of [720, 848 - w]) rect("#2b4c21", x, j, w);
-      for (const x of [720 + w, 845 - w]) {
-        rect(ink, x - 1, j, 5);
-        rect(oak, x, j, 3);
-      }
-    }
-    rect(ink, 720, 29, 128, 3);
-    rect(wood, 721, 29, 126);
-    rect(ink, 845, 32, 3, 32);
-    rect(wood, 845, 33, 2, 25);
-    rect(ink, 880, 80, 1, 80);
-    rect(ink, 1007, 80, 1, 80);
-    rect(ink, 896, 95, 80);
-    rect(ink, 1024, 64, 1, 96);
-    rect(ink, 1327, 64, 1, 96);
-  }
-  for (let x = 40; x <= 43; x++) for (let y = 10; y <= 12; y++) spr("floor_corridor", x, y);
-  castle(rect, spr, world);
+  paintInto(ctx);
   ctx.restore();
 }
 
-function current(rect, time) {
+function current(ctx, time, minX, maxX) {
+  // Batch by fillStyle and cull ripples outside the visible horizontal viewport.
+  ctx.fillStyle = cyan;
   for (let i = 0; i < 69; i++) {
     const x = 1335 - Math.floor((time / 80 + i * 197 + noise(i)) % 1336);
-    if (x > 627 && x < 709 || x > 837 && x < 889) continue;
+    if (x < minX || x > maxX || (x > 627 && x < 709) || (x > 837 && x < 889)) continue;
     const y = (x >= 880 ? 16 : 48 + bend(x)) + 10 + noise(i) % 13;
-    rect(cyan, x, y, 2 + i % 6);
-    if (i % 4 === 0) rect(white, x + 4, y - 1, 3);
+    ctx.fillRect(x, y, 2 + i % 6, 1);
   }
-  for (let i = 0; i < 10; i++) {
-    const y = 45 + Math.floor((time / 23 + i * 17) % 27);
-    rect(white, 852 + (i * 7) % 24, y, 1, 2 + i % 4);
-    rect(i % 2 ? cyan : white, 855 - Math.floor((time / 31 + i * 17) % 141), 73 + noise(i) % 13, 4);
+  if (maxX >= 710 && minX <= 860) {
+    for (let i = 1; i < 10; i += 2) {
+      const rx = 855 - Math.floor((time / 31 + i * 17) % 141);
+      if (rx >= minX && rx <= maxX) ctx.fillRect(rx, 73 + noise(i) % 13, 4, 1);
+    }
+  }
+  ctx.fillStyle = white;
+  for (let i = 0; i < 69; i += 4) {
+    const x = 1335 - Math.floor((time / 80 + i * 197 + noise(i)) % 1336);
+    if (x < minX || x > maxX || (x > 627 && x < 709) || (x > 837 && x < 889)) continue;
+    const y = (x >= 880 ? 16 : 48 + bend(x)) + 10 + noise(i) % 13;
+    ctx.fillRect(x + 4, y - 1, 3, 1);
+  }
+  if (maxX >= 710 && minX <= 880) {
+    for (let i = 0; i < 10; i++) {
+      const y = 45 + Math.floor((time / 23 + i * 17) % 27);
+      const wx = 852 + (i * 7) % 24;
+      if (wx >= minX && wx <= maxX) ctx.fillRect(wx, y, 1, 2 + i % 4);
+      if ((i & 1) === 0) {
+        const rx = 855 - Math.floor((time / 31 + i * 17) % 141);
+        if (rx >= minX && rx <= maxX) ctx.fillRect(rx, 73 + noise(i) % 13, 4, 1);
+      }
+    }
   }
 }
 
+let sun = null, sunMinute = -1;
+
+/** How much dawn, dusk and night there is. It is worked out once a minute. */
 function solar(simTime) {
+  const minute = Math.floor(simTime / 60000);
+  if (minute !== sunMinute) { sunMinute = minute; sun = solarAt(simTime); }
+  return sun;
+}
+
+function solarAt(simTime) {
   const d = new Date(simTime), h = d.getHours() + d.getMinutes() / 60;
   const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   const dawn = h >= 5 && h <= 8 ? Math.sin(((h - 5) / 3) * Math.PI) : 0;
@@ -262,9 +316,9 @@ function solar(simTime) {
 }
 
 function drawSkyTint(ctx, r, nowMs) {
-  const { world, sim, tile: t, camX, camY, reducedMotion } = r;
+  const { world, sim, tile: t, camX, camY, viewW, reducedMotion } = r;
   const { dawn, dusk, night } = solar(sim.simTime);
-  const time = reducedMotion ? 0 : nowMs;
+  const time = reducedMotion ? 0 : nowMs, minX = (camX * 16) / t - 8, maxX = ((camX + viewW) * 16) / t + 8;
   if (dawn <= 0.04 && dusk <= 0.04 && night <= 0.04) return;
 
   ctx.save();
@@ -283,14 +337,16 @@ function drawSkyTint(ctx, r, nowMs) {
   }
   if (dusk > 0.04) {
     rect(`rgba(218,108,66,${(0.19 * dusk).toFixed(3)})`, 0, 0, 1344, 166);
+    const glint = `rgba(245,213,92,${(0.45 * dusk).toFixed(3)})`;
     for (let i = 0; i < 14; i++) {
       const gx = (i * 97 + Math.floor(time / 70)) % 1300;
-      if (gx > 630 && gx < 710) continue;
+      if (gx < minX || gx > maxX || gx > 630 && gx < 710) continue;
       const gy = (gx >= 880 ? 28 : 60 + bend(gx)) + (i % 7);
-      rect(`rgba(245,213,92,${(0.45 * dusk).toFixed(3)})`, gx, gy, 4 + (i % 4), 1);
+      rect(glint, gx, gy, 4 + (i % 4), 1);
     }
   }
   if (night > 0.04) {
+    const star = `rgba(235,230,220,${(0.55 * night).toFixed(3)})`, flyOn = `rgba(255,239,155,${(0.85 * night).toFixed(3)})`, flyOff = `rgba(242,148,70,${(0.45 * night).toFixed(3)})`;
     rect(`rgba(14,18,46,${(0.40 * night).toFixed(3)})`, 0, 0, 1344, 166);
     // Warm mill window glow at night
     if (world.works) {
@@ -303,19 +359,20 @@ function drawSkyTint(ctx, r, nowMs) {
     rect(`rgba(14,18,46,${(0.55 * night).toFixed(3)})`, 218 + shimmer, 68, 3, 3);
     for (let i = 0; i < 18; i++) {
       const sx = 24 + ((i * 73) % 1280);
-      if (sx > 632 && sx < 708 || sx > 840 && sx < 886) continue;
+      if (sx < minX || sx > maxX || sx > 632 && sx < 708 || sx > 840 && sx < 886) continue;
       const sy = (sx >= 880 ? 24 : 56 + bend(sx)) + ((i * 11) % 12);
       const tw = reducedMotion || ((Math.floor(time / 320) + i * 3) % 5 !== 0);
-      if (tw) rect(`rgba(235,230,220,${(0.55 * night).toFixed(3)})`, sx, sy, 1, 1);
+      if (tw) rect(star, sx, sy, 1, 1);
     }
     // Surface fireflies over grass and brook
     if (!reducedMotion) {
       for (let i = 0; i < 12; i++) {
         const a = time * 0.001 + i * 1.9;
         const fx = Math.round(60 + ((i * 113) % 1220) + Math.cos(a) * 14);
+        if (fx < minX || fx > maxX) continue;
         const fy = Math.round(18 + ((i * 37) % 120) + Math.sin(a * 1.5) * 8);
         const on = ((Math.floor(time / 220) + i) % 4) < 2;
-        rect(on ? `rgba(255,239,155,${(0.85 * night).toFixed(3)})` : `rgba(242,148,70,${(0.45 * night).toFixed(3)})`, fx, fy, 2, 2);
+        rect(on ? flyOn : flyOff, fx, fy, 2, 2);
       }
     }
   }
@@ -323,17 +380,19 @@ function drawSkyTint(ctx, r, nowMs) {
 }
 
 function drawWeather(ctx, r, nowMs) {
-  const { world, sim, tile: t, camX, camY, reducedMotion } = r;
+  const { world, sim, tile: t, camX, camY, viewW, reducedMotion } = r;
   const { dusk, night } = solar(sim.simTime);
   const time = reducedMotion ? 0 : nowMs;
+  const minX = (camX * 16) / t - 24, maxX = ((camX + viewW) * 16) / t + 24;
 
-  ctx.save();
-  ctx.translate(-camX, -camY);
-  ctx.scale(t / 16, t / 16);
-  const rect = brush(ctx);
+  if (camY < 10.5 * t) {
+    ctx.save();
+    ctx.translate(-camX, -camY);
+    ctx.scale(t / 16, t / 16);
+    const rect = brush(ctx);
 
   // 1. GPU smelter chimney smoke & hot embers + CPU mill waterwheel spray
-  if (world.works && !reducedMotion) {
+  if (world.works && !reducedMotion && maxX >= 720) {
     const gpus = sim.health?.gpus || [];
     const loads = gpus.filter(g => !g.asleep && g.load != null).map(g => g.load / 100);
     const avgGpu = loads.length ? loads.reduce((a, b) => a + b, 0) / loads.length : 0.12;
@@ -342,6 +401,7 @@ function drawWeather(ctx, r, nowMs) {
     const puffs = Math.max(2, Math.min(6, Math.round(2 + avgGpu * 4)));
     for (let c = 0; c < CHIMNEYS.length; c++) {
       const cx = CHIMNEYS[c] * 16 + 7, cy = 3 * 16;
+      if (cx + 24 < minX || cx - 8 > maxX) continue;
       for (let i = 0; i < puffs; i++) {
         const age = ((time / (1800 - avgGpu * 700)) + i / puffs + c * 0.31) % 1;
         const sx = cx + Math.round(age * 16 + Math.sin(age * 5 + c + i) * 3);
@@ -355,7 +415,7 @@ function drawWeather(ctx, r, nowMs) {
     }
     // Mill waterwheel mist spray when CPU is busy
     const cpuLoad = (sim.health?.cpu?.load ?? 0) / 100;
-    if (cpuLoad > 0.3) {
+    if (cpuLoad > 0.3 && maxX >= 740 && minX <= 790) {
       const drops = Math.min(8, Math.round(cpuLoad * 8));
       for (let i = 0; i < drops; i++) {
         const age = ((time / 550) + i / drops) % 1;
@@ -372,18 +432,20 @@ function drawWeather(ctx, r, nowMs) {
   const recentCaveIn = sim._lastCaveInAt && (sim.simTime - sim._lastCaveInAt) < 90000;
   if (!reducedMotion && (failed >= 2 || recentCaveIn)) {
     const count = recentCaveIn ? 42 : 24;
+    const drop = "rgba(154,196,226,0.45)";
     for (let i = 0; i < count; i++) {
       const rx = ((i * 79 + Math.floor(time / 12)) % 1344);
+      if (rx < minX || rx > maxX) continue;
       const ry = ((i * 43 + Math.floor(time / 5)) % 156);
       if (world.works && rx >= 64 * 16 && ry >= 4 * 16) continue;
-      rect("rgba(154,196,226,0.45)", rx, ry, 1, 5);
-      rect("rgba(154,196,226,0.35)", rx - 1, ry + 5, 1, 4);
+      rect(drop, rx, ry, 1, 5);
+      rect(drop, rx - 1, ry + 5, 1, 4);
     }
     // Brook rain ripples
     for (let i = 0; i < 8; i++) {
       const age = ((time / 600) + i * 0.13) % 1;
       const rx = 40 + ((i * 157) % 1240);
-      if (rx > 632 && rx < 708) continue;
+      if (rx < minX || rx > maxX || (rx > 632 && rx < 708)) continue;
       const ry = (rx >= 880 ? 28 : 60 + bend(rx)) + (i % 9);
       const rad = Math.round(1 + age * 4);
       rect(`rgba(222,238,214,${((1 - age) * 0.5).toFixed(3)})`, rx - rad, ry, rad * 2, 1);
@@ -408,7 +470,8 @@ function drawWeather(ctx, r, nowMs) {
     rect(PAL.yellow, 29 * 16 + 7, 8 * 16 + 4, 2, 6);
   }
 
-  ctx.restore();
+    ctx.restore();
+  }
 
   // Warm sconce & depot lantern halos at dusk/night (screen space)
   const glow = Math.max(night, dusk * 0.7);
@@ -418,39 +481,48 @@ function drawWeather(ctx, r, nowMs) {
     ctx.globalAlpha = 0.34 * glow;
     const spots = [[33.5, 7.5], [11.5, 11.5], [31.5, 11.5], [38.5, 11.5], [45.5, 11.5], [52.5, 11.5], [72.5, 11.5]];
     for (const [sx, sy] of spots) {
-      ctx.drawImage(shineOf(PAL.orange), Math.round(sx * t - camX - halo / 2), Math.round(sy * t - camY - halo / 2), halo, halo);
+      const x = Math.round(sx * t - camX - halo / 2);
+      if (x + halo > 0 && x < viewW) ctx.drawImage(shineOf(PAL.orange), x, Math.round(sy * t - camY - halo / 2), halo, halo);
     }
     ctx.restore();
   }
 }
 
 export function drawSurfaceLive(ctx, drawer, r, nowMs) {
-  const { sim, tile: t, camX, camY, reducedMotion } = r;
+  const { sim, tile: t, camX, camY, viewW, reducedMotion } = r;
   if (!r.world.towers || camY >= 13 * t) return;
-  ctx.save();
-  ctx.translate(-camX, -camY);
-  ctx.scale(t / 16, t / 16);
-  current(brush(ctx), reducedMotion ? 0 : nowMs);
-  ctx.restore();
-  drawSkyTint(ctx, r, nowMs);
-  drawWorksTiles(ctx, drawer, r, nowMs);
-  drawWeather(ctx, r, nowMs);
-  const car = sim.caravanPosition();
-  if (car) {
-    for (const x of [car.x - 1, car.x]) drawer._spr(ctx, "caravan", 0, x * t - camX, car.y * t - camY, t);
+  const minX = (camX * 16) / t - 8, maxX = ((camX + viewW) * 16) / t + 8;
+  // River ripples sit in rows 1..6; skip completely when camera is scrolled below the brook.
+  if (camY < 6.5 * t) {
+    ctx.save();
+    ctx.translate(-camX, -camY);
+    ctx.scale(t / 16, t / 16);
+    current(ctx, reducedMotion ? 0 : nowMs, minX, maxX);
+    ctx.restore();
   }
-  if (car) drawBoard(ctx, drawer, r, 29.5, 6, 14, [[nextTask(car), "yellow"]]);
+  if (camY < 10.5 * t) {
+    drawSkyTint(ctx, r, nowMs);
+    drawWorksTiles(ctx, drawer, r, nowMs);
+  }
+  drawWeather(ctx, r, nowMs);
+  if (camY < 10 * t) {
+    const car = sim.caravanPosition();
+    if (car) {
+      for (const x of [car.x - 1, car.x]) drawer._spr(ctx, "caravan", 0, x * t - camX, car.y * t - camY, t);
+      drawBoard(ctx, drawer, r, 29.5, 6, 14, [[nextTask(car), "yellow"]]);
+    }
+  }
 }
 
-// The portcullis passes in front of a dwarf entering the castle.
-export function drawSurfaceOver(ctx, drawer, r) {
-  const { tile: t, camX, camY, viewW } = r;
-  if (!r.world.towers || camY >= 12 * t || camX >= 47 * t || camX + viewW < 37 * t) return;
-  ctx.save();
-  ctx.translate(40 * t - camX, 9 * t - camY);
-  ctx.scale(t / 16, t / 16);
-  const rect = brush(ctx);
-  for (let i = 0; i < 4; i++) drawer._spr(ctx, "coping", 0, 16 * i, 0, 16);
+function getPortcullis(drawer) {
+  if (portcullisCache) return portcullisCache;
+  if (!drawer.ready || typeof document === "undefined") return null;
+  const cv = document.createElement("canvas");
+  cv.width = 64; cv.height = 32;
+  const g = cv.getContext("2d");
+  g.imageSmoothingEnabled = false;
+  const rect = brush(g);
+  for (let i = 0; i < 4; i++) drawer._spr(g, "coping", 0, 16 * i, 0, 16);
   rect(ink, 0, 14, 64, 6);
   for (let i = 3; i < 64; i += 8) {
     rect(ink, i - 1, 16, 4, 13);
@@ -469,6 +541,17 @@ export function drawSurfaceOver(ctx, drawer, r) {
       rect(stone, x, 15 + h);
     }
   }
-  ctx.restore();
+  portcullisCache = cv;
+  return cv;
+}
+
+// The portcullis passes in front of a dwarf entering the castle.
+export function drawSurfaceOver(ctx, drawer, r) {
+  const { tile: t, camX, camY, viewW } = r;
+  if (!r.world.towers || camY >= 12 * t || camX >= 47 * t || camX + viewW < 37 * t) return;
+  const spr = getPortcullis(drawer);
+  if (spr) {
+    ctx.drawImage(spr, Math.round(40 * t - camX), Math.round(9 * t - camY), 4 * t, 2 * t);
+  }
   drawBoard(ctx, drawer, r, 42, 9, 8, [[document.title.toUpperCase(), "yellow"]]);
 }

@@ -1,4 +1,4 @@
-"""The rooms that all projects share: Great Hall, corridor, dormitory and infirmary. Pieces larger than one tile, in the DB16 colours."""
+"""The rooms that all projects share: Great Hall, corridor, dormitory, infirmary and the builders' room. Pieces larger than one tile, in the DB16 colours."""
 import random
 
 from art_furniture import flame
@@ -235,7 +235,65 @@ def healer():
     return p
 
 
+HARD_HAT = ["...kkkk...", "..kXLXXk..", ".kXLXXXDk.", ".kXLXXXDk.", "kLLLLLLLLk", "kkkkkkkkkk"]
+
+
+def workbench():
+    """Where the builders plan a hall: their hats and tools on the wall, a plan and a mallet on the bench."""
+    p = Pic(48, 34)
+    p.solid(0, 0, 48, 16, "n", "o", "p").box(2, 7, 44, 1, "p")
+    for x, c, d in ((3, "y", "o"), (35, "o", "n")):
+        p.art(x, 4, [r.replace("X", c).replace("D", d).replace("L", "w" if c == "y" else "y") for r in HARD_HAT])
+    # a saw and a square
+    p.art(15, 3, ["kkkk........", "kookkkkkkkkk", "kokosssssswk", "kookssssswk.", "kkkkkkkkkk.."])
+    p.art(28, 3, ["kkk...", "ksk...", "ksk...", "kskkkk", "kssssk", "kkkkkk"])
+    # the bench
+    p.box(0, 15, 48, 11, "k").box(1, 16, 46, 7, "o").box(1, 16, 46, 1, "f").box(1, 23, 46, 2, "n").box(8, 19, 9, 1, "n").box(38, 20, 7, 1, "n")
+    for x in (2, 40):
+        p.box(x, 25, 6, 9, "k").box(x + 1, 25, 4, 8, "n").box(x + 1, 25, 1, 8, "o")
+    p.box(8, 28, 32, 3, "k").box(8, 29, 32, 1, "n")
+    # the plan of a hall: white lines on blue
+    p.art(16, 15, ["kkkkkkkkkkkkkkk", "kuuuuuuuuuuuuuk", "kuwwwwwuwwwwwuk", "kuwuuuwuwuuuwuk", "kuwuuuuuuuuuwuk", "kuwwwwwwwwwwwuk", "kuuuuuuuuuuuuuk", "kkkkkkkkkkkkkkk"])
+    p.art(3, 16, ["kkkkk....", "kttsk....", "kttskkkkk", "kttskffok", "kkkkkkkkk"])
+    p.art(35, 17, ["..kk....", ".kook...", "kssssskk", "kooooook", "kkkkkkkk"])
+    return p
+
+
+def timber_stack():
+    """Beams and dressed stone for the next hall."""
+    p = Pic(48, 34)
+    for i, (x, w) in enumerate(((1, 30), (0, 31), (2, 29), (1, 29))):
+        y = 27 - i * 6
+        p.box(x, y, w, 7, "k").box(x + 1, y + 1, w - 2, 5, "n").box(x + 1, y + 1, w - 2, 1, "o").box(x + 1, y + 5, w - 2, 1, "p")
+        p.box(x + 6 + i * 3, y + 3, 7, 1, "p").box(x + 20 - i * 2, y + 3, 4, 1, "o")
+        p.box(x + w - 6, y + 1, 5, 5, "f").box(x + w - 5, y + 2, 3, 3, "o").dot(x + w - 4, y + 3, "n").box(x + w - 7, y + 1, 1, 5, "k")
+    p.box(7, 9, 2, 25, "k").box(8, 9, 1, 24, "y").box(20, 9, 2, 25, "k").box(21, 9, 1, 24, "y")
+    for x, y in ((32, 25), (34, 17), (33, 9)):
+        p.solid(x, y, 14, 9, "s", "w", "t").box(x + 4, y + 4, 3, 1, "t").dot(x + 9, y + 3, "t")
+    # a bucket of mortar with its trowel on top of the beams
+    p.art(9, 0, ["......kk..", "..k..knk..", ".ksk.ksk..", "kkkkkkkkk.", "kwwsswwsk.", "ksttttttk.", "ksttttttk.", ".ksttttk..", ".ksssstk.."])
+    return p
+
+
+def crew_table():
+    """The table of the builders: two mugs, bread, a candle and a game of dice."""
+    p = Pic(48, 26)
+    p.box(0, 3, 48, 14, "k").box(1, 4, 46, 9, "n").box(1, 4, 46, 1, "o").box(1, 8, 46, 1, "p").box(1, 13, 46, 3, "p").box(1, 13, 46, 1, "o")
+    for x in (3, 40):
+        p.box(x, 16, 5, 9, "k").box(x + 1, 16, 3, 8, "n").box(x + 1, 16, 1, 8, "o")
+    p.box(8, 19, 32, 2, "k")
+    mug = [".kkkk..", "kwwwwk.", "kyyookk", "kyyokok", "kyyookk", ".kkkk.."]
+    p.art(4, 4, mug).art(37, 3, mug)
+    p.art(13, 6, [".kkkkkkk.", "kofoofonk", "kooooonnk", ".kkkkkkk."])
+    p.art(27, 5, ["kkkk.....", "kwkwk....", "kwwwkkkkk", "kwkwkwwkw", "kkkkkwwwk", "....kkkkk"])
+    p.art(23, 0, [".y.", "yw.", "kwk", "kwk", "kfk", "kfk", "oyo"])
+    return p
+
+
 def commons(add):
+    add("workbench", workbench())
+    add("timber_stack", timber_stack())
+    add("crew_table", crew_table())
     add("fireplace", fireplace(0), fireplace(1))
     add("armchair", armchair())
     add("rug_green", rug(64, 34, "g", "y", "k", "l"))

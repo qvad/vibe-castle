@@ -1,4 +1,5 @@
 // Deterministic, cached room-element variety (12-16 options per element across 13 hall elements) with pixel animations.
+import { whenLost } from "./bake.js";
 import { SURFACE_ROWS } from "./draw_surface.js";
 import { hashStr, mulberry32 } from "./names.js";
 import { shineOf } from "./light.js";
@@ -1737,21 +1738,15 @@ export function drawBellVariety(ctx, bellX, bellY, u, bell, nowMs, reducedMotion
   ctx.restore();
 }
 
-/** Desk corner curio resting cleanly on desk_long tabletop (x=4..10, y=2..8) — 12 distinct silhouettes. */
-export function drawDeskCurio(ctx, deskX, deskTopY, u, desk, nowMs, reducedMotion, lit = true) {
-  const fd = rFn(ctx, deskX, deskTopY, u);
-  const t = reducedMotion ? 0 : nowMs * 0.001;
-  const tick200 = reducedMotion ? 0 : Math.floor(nowMs / 200);
+const DESK_CURIO_CACHE = new Map();
+whenLost(() => DESK_CURIO_CACHE.clear());
+
+function paintDeskCurioStatic(ctx, u, desk) {
+  const fd = rFn(ctx, 0, 0, u);
   fd(4, 3, 6, 6, "#140c1c");
   switch (desk.id) {
     case "teacup":
       fd(5, 5, 4, 3, desk.main); fd(9, 6, 1, 2, desk.main); fd(6, 5, 2, 1, desk.accent);
-      if (lit && !reducedMotion) {
-        const rise = (t * 0.85) % 1;
-        ctx.globalAlpha = 1 - rise;
-        fd(6 + Math.sin(rise * 6), 3 - rise * 5, 2, 2, "#deeed6");
-        ctx.globalAlpha = 1;
-      }
       break;
     case "inkwell":
       fd(5, 5, 4, 3, desk.main); fd(6, 4, 2, 1, "#8595a1");
@@ -1774,11 +1769,9 @@ export function drawDeskCurio(ctx, deskX, deskTopY, u, desk, nowMs, reducedMotio
       break;
     case "crystal":
       fd(5, 4, 4, 4, desk.main); fd(6, 2, 2, 4, desk.accent);
-      if (lit && !reducedMotion && (tick200 & 1)) fd(6, 1, 2, 1, "#ffffff");
       break;
     case "candle":
       fd(6, 4, 2, 4, desk.main);
-      if (lit) fd(6, 2 - (tick200 & 1), 2, 2, desk.accent);
       break;
     case "map_roll":
       fd(4, 5, 7, 3, desk.main); fd(5, 4, 1, 4, desk.accent); fd(9, 4, 1, 4, desk.accent);
@@ -1790,6 +1783,41 @@ export function drawDeskCurio(ctx, deskX, deskTopY, u, desk, nowMs, reducedMotio
     default:
       fd(5, 4, 4, 4, desk.main); fd(6, 5, 2, 2, "#fff6c8"); fd(6, 2, 2, 2, desk.accent);
       break;
+  }
+}
+
+/** Desk corner curio resting cleanly on desk_long tabletop (x=4..10, y=2..8) — 12 distinct silhouettes. */
+export function drawDeskCurio(ctx, deskX, deskTopY, u, desk, nowMs, reducedMotion, lit = true) {
+  const sz = Math.max(16, Math.round(16 * u));
+  const key = `${desk.id}|${sz}`;
+  let spr = DESK_CURIO_CACHE.get(key);
+  if (!spr && typeof document !== "undefined") {
+    if (DESK_CURIO_CACHE.size > 64) DESK_CURIO_CACHE.clear();
+    spr = document.createElement("canvas");
+    spr.width = sz; spr.height = sz;
+    const g = spr.getContext("2d");
+    g.imageSmoothingEnabled = false;
+    paintDeskCurioStatic(g, sz / 16, desk);
+    DESK_CURIO_CACHE.set(key, spr);
+  }
+  if (spr) ctx.drawImage(spr, Math.round(deskX), Math.round(deskTopY), Math.round(16 * u), Math.round(16 * u));
+  else {
+    ctx.save(); ctx.translate(deskX, deskTopY); paintDeskCurioStatic(ctx, u, desk); ctx.restore();
+  }
+  if (!lit) return;
+  const tick200 = reducedMotion ? 0 : Math.floor(nowMs / 200);
+  if (desk.id === "candle") {
+    ctx.fillStyle = desk.accent;
+    ctx.fillRect(Math.round(deskX + 6 * u), Math.round(deskTopY + (2 - (tick200 & 1)) * u), Math.max(1, Math.round(2 * u)), Math.max(1, Math.round(2 * u)));
+  } else if (desk.id === "crystal" && !reducedMotion && (tick200 & 1)) {
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(Math.round(deskX + 6 * u), Math.round(deskTopY + u), Math.max(1, Math.round(2 * u)), Math.max(1, Math.round(u)));
+  } else if (desk.id === "teacup" && !reducedMotion) {
+    const rise = ((nowMs * 0.001) * 0.85) % 1;
+    ctx.globalAlpha = 1 - rise;
+    ctx.fillStyle = "#deeed6";
+    ctx.fillRect(Math.round(deskX + (6 + Math.sin(rise * 6)) * u), Math.round(deskTopY + (3 - rise * 5) * u), Math.max(1, Math.round(2 * u)), Math.max(1, Math.round(2 * u)));
+    ctx.globalAlpha = 1;
   }
 }
 

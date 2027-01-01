@@ -74,11 +74,32 @@ export class Band {
     this.out = this._gain(MIX.all, ctx.destination);
     this.music = this._gain(MIX.music, this.out);
     this.work = this._gain(MIX.work, this.out);
-    const hall = ctx.createConvolver();
-    hall.buffer = this._noise(2.6, (t, white, low) => low * (1 - t) ** 3.4, t => 0.4 - 0.34 * t);   // an echo that grows darker
-    hall.connect(this._gain(MIX.echo, this.out));
-    this.echo = hall;
-    this.work.connect(hall);
+    // TV WebAppMgr runs FFT ConvolverNode on its ARM CPU (~69% CPU continuously); use a lightweight warm stereo delay echo on TV instead.
+    const isTV = typeof location !== "undefined" && (new URLSearchParams(location.search).has("tv") || /SmartTV|Web0S/i.test(globalThis.navigator?.userAgent || ""));
+    if (isTV) {
+      const echoIn = this._gain(1, this.out);
+      echoIn.disconnect();
+      const wet = this._gain(MIX.echo * 0.45, this.out);
+      const damp = ctx.createBiquadFilter();
+      damp.type = "lowpass";
+      damp.frequency.value = 950;
+      const d1 = ctx.createDelay(0.5), d2 = ctx.createDelay(0.5), fb = this._gain(0.38, damp);
+      d1.delayTime.value = 0.13;
+      d2.delayTime.value = 0.21;
+      echoIn.connect(damp);
+      damp.connect(d1);
+      d1.connect(d2);
+      d1.connect(wet);
+      d2.connect(wet);
+      d2.connect(fb);
+      this.echo = echoIn;
+    } else {
+      const hall = ctx.createConvolver();
+      hall.buffer = this._noise(2.6, (t, white, low) => low * (1 - t) ** 3.4, t => 0.4 - 0.34 * t);   // an echo that grows darker
+      hall.connect(this._gain(MIX.echo, this.out));
+      this.echo = hall;
+    }
+    this.work.connect(this.echo);
     this.hiss = this._noise(2, (t, white) => white);
   }
 

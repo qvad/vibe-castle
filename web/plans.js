@@ -76,6 +76,10 @@ export const PIECES = {
   cross_rug:    piece(3, 3, 0, "f", [" │ ", "─┼─", " │ "], ["GgG", "ggg", "GgG"], { dx: 8 }),
   medicine:     piece(2, 2, -2, "s", ["≡≡", "■■"], ["wr", "aa"]),
   healer:       piece(4, 2, 3, "s", ["╒♥═╕", "    "], ["YrYY", "    "], { dx: 8 }),
+  // the builders' room
+  workbench:    piece(3, 2, -2, "s", ["∩¬∩", "╒■╕"], ["yao", "YbY"]),
+  timber_stack: piece(3, 2, -2, "s", ["≡≡▒", "≡≡▒"], ["YYa", "YYa"]),
+  crew_table:   piece(3, 1, -6, "so", ["╒═╕"], ["YyY"]),
   // mine
   stairs:       piece(3, 6, 0, "f", Array(6).fill("│≡│"), Array(6).fill("aaa")),
   ladder:       piece(1, 1, 0, "f", ["╫"], ["Y"]),
