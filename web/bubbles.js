@@ -10,8 +10,6 @@ const LOUD = ["permission", "question", "block"], INK = "#140c1c";
 const SHIFTS = [0, -0.25, 0.25, -0.5, 0.5, -0.78, 0.78];
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-const shared = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x))
-  * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
 
 /** Where the signs hang and the screens are lit, in pixels of the screen. */
 export function collectSignBoxes({ world, tile: t, camX, camY, viewW, viewH }) {
@@ -43,54 +41,104 @@ export function makeBubbleItem(r, u, kind, px, py, num) {
 }
 
 /** The tail: from the edge of the bubble to the dwarf, or to the terminal at which he works (top: its upper edge), straight if he stands under it. */
-function tailOf(b) {
-  const x = clamp(Math.round(b.ax), b.x + 6, b.x + b.w - 6), mid = b.ay + b.tile / 2;
-  if (b.y + b.h <= b.top) return [x, b.y + b.h, b.ax, b.top];
-  if (b.y >= b.ay + b.tile) return [x, b.y, b.ax, b.ay + b.tile];
-  return b.x > b.ax ? [b.x, mid, b.ax + b.tile / 2, mid] : [b.x + b.w, mid, b.ax - b.tile / 2, mid];
+function tailCoords(it, bx, by, bw) {
+  const x = clamp(Math.round(it.ax), bx + 6, bx + bw - 6), mid = it.ay + it.tile / 2;
+  if (by + it.h <= it.top) return [x, by + it.h, it.ax, it.top];
+  if (by >= it.ay + it.tile) return [x, by, it.ax, it.ay + it.tile];
+  return bx > it.ax ? [bx, mid, it.ax + it.tile / 2, mid] : [bx + bw, mid, it.ax - it.tile / 2, mid];
 }
 
-const tailBox = ([x, y, x2, y2]) => ({ x: Math.min(x, x2) - 2, y: Math.min(y, y2), w: Math.abs(x2 - x) + 4, h: Math.abs(y2 - y) });
-
-/** The places a bubble may take: over the head, beside the dwarf, under him, or higher up. */
-function* spots({ ax, ay, top, h, tile: t }, w) {
-  const gap = h >= 32 ? 8 : 5;
-  for (const s of SHIFTS) yield [ax - w / 2 + s * w, top - gap - h];
-  for (const y of [ay + (t - h) / 2, ay]) {
-    yield [ax - t / 2 - gap - w, y];
-    yield [ax + t / 2 + gap, y];
-  }
-  for (const s of SHIFTS) yield [ax - w / 2 + s * w, ay + t + gap];
-  for (const storey of [1, 2]) for (const s of SHIFTS) yield [ax - w / 2 + s * w, top - gap - h - storey * (h + 6)];
-  for (const storey of [1, 2]) for (const s of SHIFTS) yield [ax - w / 2 + s * w, ay + t + gap + storey * (h + 6)];
-}
+const overlap = (ax, ay, aw, ah, bx, by, bw, bh) => {
+  const ox = Math.min(ax + aw, bx + bw) - Math.max(ax, bx);
+  if (ox <= 0) return 0;
+  const oy = Math.min(ay + ah, by + bh) - Math.max(ay, by);
+  return oy > 0 ? ox * oy : 0;
+};
 
 /** Gives every bubble the cheapest of its places. What lies under it costs most, then a long tail, then a move. */
 export function placeBubbles(items, viewW, viewH, dwarfBoxes, signBoxes = []) {
   const placed = [], taken = [...dwarfBoxes, ...signBoxes];
   const order = [...items].sort((a, b) => a.prio - b.prio || Math.floor(a.ay / 120) - Math.floor(b.ay / 120) || a.ax - b.ax);
+  const gapOf = h => (h >= 32 ? 8 : 5);
   for (const it of order) {
-    const near = taken.filter(b => Math.abs(b.x + b.w / 2 - it.ax) < b.w / 2 + it.forms[0].w * 1.5 && Math.abs(b.y - it.ay) < it.h * 4 + it.tile);
-    let best = null;
-    for (const [less, form] of it.forms.entries()) {
-      const { w } = form;
-      let n = 0;
-      for (const [sx, sy] of spots(it, w)) {
-        const x = Math.round(clamp(sx, 3, viewW - w - 3)), y = Math.round(clamp(sy, 3, viewH - it.h - 3)), spot = n++;
-        const box = { x, y, w, h: it.h }, wide = { x: x - 3, y: y - 3, w: w + 6, h: it.h + 6 };
-        const tail = tailOf({ ...it, ...box }), line = tailBox(tail);
-        let cost = line.w + line.h + 24 * less - (it.u.bubbleSpot === spot ? 10 : 0);
-        for (const b of near) cost += shared(box, b) * 2;
-        for (const p of placed) {
-          cost += shared(wide, p) * 4;
-          if (shared(line, p) || shared(box, p.line)) cost += 90;
-          if (Math.abs(p.ay - it.ay) < it.tile && (p.ax < it.ax) !== (p.x + p.w / 2 < x + w / 2)) cost += 90;
-        }
-        if (!best || cost < best.cost) best = { cost, x, y, w, spot, tail, line, label: form.label, size: form.size };
+    const h = it.h, maxW = it.forms[0].w, gap = gapOf(h), topBase = it.top - gap - h, botBase = it.ay + it.tile + gap;
+    const reachX = Math.max(maxW * 1.35, it.tile + gap + maxW) + 8;
+    const reachTop = topBase - 2 * (h + 6) - 8, reachBot = botBase + 2 * (h + 6) + h + 8;
+    const near = [];
+    for (let i = 0; i < taken.length; i++) {
+      const b = taken[i];
+      if (Math.abs(b.x + b.w / 2 - it.ax) < b.w / 2 + maxW * 1.5 && Math.abs(b.y - it.ay) < h * 4 + it.tile) near.push(b);
+    }
+    const nearPlaced = [];
+    for (let i = 0; i < placed.length; i++) {
+      const p = placed[i];
+      const sameRow = Math.abs(p.ay - it.ay) < it.tile;
+      if (sameRow || (p.x + p.w >= it.ax - reachX && p.x <= it.ax + reachX && p.y + p.h >= reachTop && p.y <= reachBot)
+          || (p.lx + p.lw >= it.ax - reachX && p.lx <= it.ax + reachX && p.ly + p.lh >= reachTop && p.ly <= reachBot)) {
+        nearPlaced.push(p);
       }
     }
-    it.u.bubbleSpot = best.spot;
-    placed.push(Object.assign(it, best));
+    let bestCost = Infinity, bestX = 0, bestY = 0, bestW = 0, bestSpot = 0, bestTail = null, bestForm = it.forms[0];
+    const evalSpot = (sx, sy, w, less, form, spot) => {
+      const x = Math.round(clamp(sx, 3, viewW - w - 3)), y = Math.round(clamp(sy, 3, viewH - h - 3));
+      const tx1 = clamp(Math.round(it.ax), x + 6, x + w - 6);
+      let ty1, tx2, ty2, lx1 = tx1;
+      if (y + h <= it.top) { ty1 = y + h; tx2 = it.ax; ty2 = it.top; }
+      else if (y >= it.ay + it.tile) { ty1 = y; tx2 = it.ax; ty2 = it.ay + it.tile; }
+      else {
+        const mid = it.ay + it.tile / 2;
+        ty1 = ty2 = mid;
+        if (x > it.ax) { lx1 = x; tx2 = it.ax + it.tile / 2; }
+        else { lx1 = x + w; tx2 = it.ax - it.tile / 2; }
+      }
+      const lx = Math.min(lx1, tx2) - 2, ly = Math.min(ty1, ty2), lw = Math.abs(tx2 - lx1) + 4, lh = Math.abs(ty2 - ty1);
+      let cost = lw + lh + 24 * less - (it.u.bubbleSpot === spot ? 10 : 0);
+      if (cost >= bestCost) return;
+      for (let i = 0; i < near.length; i++) {
+        const b = near[i];
+        const ov = overlap(x, y, w, h, b.x, b.y, b.w, b.h);
+        if (ov) { cost += ov * 2; if (cost >= bestCost) return; }
+      }
+      const cx = x + w / 2;
+      for (let i = 0; i < nearPlaced.length; i++) {
+        const p = nearPlaced[i];
+        const ov = overlap(x - 3, y - 3, w + 6, h + 6, p.x, p.y, p.w, p.h);
+        if (ov) cost += ov * 4;
+        if (overlap(lx, ly, lw, lh, p.x, p.y, p.w, p.h) || overlap(x, y, w, h, p.lx, p.ly, p.lw, p.lh)) cost += 90;
+        if (Math.abs(p.ay - it.ay) < it.tile && (p.ax < it.ax) !== (p.cx < cx)) cost += 90;
+        if (cost >= bestCost) return;
+      }
+      bestCost = cost; bestX = x; bestY = y; bestW = w; bestSpot = spot;
+      bestTail = [lx1, ty1, tx2, ty2]; bestForm = form;
+    };
+    for (let less = 0; less < it.forms.length; less++) {
+      if (24 * less - 10 >= bestCost) break;
+      const form = it.forms[less], w = form.w;
+      let n = 0;
+      for (let s = 0; s < SHIFTS.length; s++) evalSpot(it.ax - w / 2 + SHIFTS[s] * w, topBase, w, less, form, n++);
+      const sideY0 = it.ay + (it.tile - h) / 2, sideL = it.ax - it.tile / 2 - gap - w, sideR = it.ax + it.tile / 2 + gap;
+      evalSpot(sideL, sideY0, w, less, form, n++);
+      evalSpot(sideR, sideY0, w, less, form, n++);
+      evalSpot(sideL, it.ay, w, less, form, n++);
+      evalSpot(sideR, it.ay, w, less, form, n++);
+      for (let s = 0; s < SHIFTS.length; s++) evalSpot(it.ax - w / 2 + SHIFTS[s] * w, botBase, w, less, form, n++);
+      for (let storey = 1; storey <= 2; storey++) {
+        const sy = topBase - storey * (h + 6);
+        for (let s = 0; s < SHIFTS.length; s++) evalSpot(it.ax - w / 2 + SHIFTS[s] * w, sy, w, less, form, n++);
+      }
+      for (let storey = 1; storey <= 2; storey++) {
+        const sy = botBase + storey * (h + 6);
+        for (let s = 0; s < SHIFTS.length; s++) evalSpot(it.ax - w / 2 + SHIFTS[s] * w, sy, w, less, form, n++);
+      }
+    }
+    const [tx1, ty1, tx2, ty2] = bestTail || tailCoords(it, bestX, bestY, bestW);
+    it.u.bubbleSpot = bestSpot;
+    placed.push(Object.assign(it, {
+      cost: bestCost, x: bestX, y: bestY, w: bestW, cx: bestX + bestW / 2, spot: bestSpot,
+      tail: [tx1, ty1, tx2, ty2],
+      lx: Math.min(tx1, tx2) - 2, ly: Math.min(ty1, ty2), lw: Math.abs(tx2 - tx1) + 4, lh: Math.abs(ty2 - ty1),
+      label: bestForm.label, size: bestForm.size,
+    }));
   }
   return placed;
 }
@@ -101,6 +149,9 @@ export function drawBubbles(ctx, drawer, r, nowMs, { items, bodies }, text) {
   r.lastBubbles = placed.map(({ u, num, kind, label, size, x, y, w, h, ax, ay }) => ({ id: u.id, num, kind, label, size, x, y, w, h, ax, ay }));
   const lit = r.reducedMotion || Math.floor(nowMs / 420) % 2 === 0;
   ctx.globalAlpha = 1;
+  ctx.font = "16px Fort, monospace";
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "left";
   for (const { num, x, y, w, h } of plates) {
     frame(ctx, x, y, w, h, 1, PAL.gray, INK);
     letters(ctx, String(num), x + 3, y + h / 2 + 1, PAL.yellow);
@@ -142,9 +193,6 @@ function frame(ctx, x, y, w, h, e, color, paper) {
 }
 
 function letters(ctx, words, x, middle, color) {
-  ctx.font = "16px Fort, monospace";
-  ctx.textBaseline = "middle";
-  ctx.textAlign = "left";
   ctx.fillStyle = color;
   ctx.fillText(words, x, middle);
 }

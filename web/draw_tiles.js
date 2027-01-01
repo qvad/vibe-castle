@@ -5,8 +5,7 @@ import { SURFACE_ROWS, drawSurfaceLive, drawSurfaceOver, drawSurfaceStatic } fro
 import { drawDwarf, drawOverheads, unitsInSight } from "./draw_units.js";
 import { drawBuildersGfx, drawBuildersMask, drawMasonSprite } from "./builders.js";
 import { drawHallSignals, drawKegDrips, drawLinkedPortal, drawLivingMines, drawMineTrains, drawSwarmAndRituals, paintHallHeraldry } from "./hall_fx.js";
-import { REPLACED_HALL_SPRITES, drawDeskCurio, drawHallVariety, drawRoomVarietyLive, roomStyleFor } from "./room_variety.js";
-import { HALL_STEP } from "./halls.js";
+import { REPLACED_HALL_SPRITES, drawDeskCurio, drawHallVariety, drawRoomVarietyLive, hallLiveSpecs, roomStyleFor } from "./room_variety.js";
 import { LightPainter, SHINE_REACH, shineOf } from "./light.js";
 import { RockPainter, isEarth } from "./rock.js";
 import { census, drawEdges, drawSigns } from "./signs.js";
@@ -15,6 +14,7 @@ import { fade, lift } from "./stones.js";
 import { drawAprons, drawWall } from "./walls.js";
 
 const FLOOR_SPR = { corridor: "floor_corridor", great: "floor_great", dormitory: "floor_dorm", infirmary: "floor_infirm" };
+const MOST_PIXELS = (globalThis.navigator?.maxTouchPoints ? 16 : 60) * 1e6;   // of one picture: phones and tablets take no larger one
 const NIGHT = 0.5;   // how dark a hall is where nobody works
 const STOCK_X = [3, 18, 33], STOCK_Y = [24, 14, 4];   // where the blocks lie on the rack, the lowest shelf first
 
@@ -26,7 +26,6 @@ export class TileDrawer {
     this._light = new LightPainter();
     this._rock = new RockPainter();
     this._dusk = new Map();   // how dark each hall is just now
-    this._varietyCache = new Map();   // per-slot offscreen room variety canvases (owned by this drawer)
     this._prevVersion = -1;
     this._prevHalls = new Map();   // last settled hall at each slot for before-to-after reforge snapshots
     this._prevCrowd = null;
@@ -75,7 +74,9 @@ export class TileDrawer {
       this.flat = world.decor.filter(d => d.flat);
       this.standing = world.decor.filter(d => !d.flat && !d.live && !d.over).sort((a, b) => a.row - b.row);
     }
-    this.still.update(world, t, (ctx, box) => this._paint(ctx, world, t, box, rock, light));
+    // Between two whole sizes the picture is painted twice as large, where all its pixels are whole. A screen with two dots for each pixel shows them as they are.
+    const large = t % 16 && t > 8 && world.width * world.height * 4 * t * t <= MOST_PIXELS ? 2 * t : t;
+    this.still.update(world, large, (ctx, box) => this._paint(ctx, world, large, box, rock, light));
   }
 
   _paint(ctx, world, t, box, rock, light) {
@@ -124,10 +125,15 @@ export class TileDrawer {
       if (d.hall && REPLACED_HALL_SPRITES.has(d.spr) && world.halls.get(d.hall)?.plan) return;
       piece(d);
     });
-    for (const { stock, stockCount } of world.halls.values()) {
-      if (!touches(stock.x, stock.y, 3, 2)) continue;
-      for (let k = 0; k < stockCount; k++) {
-        this.big(ctx, `block${(k * 2 + stock.y) % 5}`, 0, stock.x * t + STOCK_X[k % 3] * u, stock.y * t + (STOCK_Y[(k / 3) | 0] - 2) * u, u);
+    for (const hall of world.halls.values()) {
+      const { stock, stockCount, bounds: b } = hall;
+      if (touches(stock.x, stock.y, 3, 2)) {
+        for (let k = 0; k < stockCount; k++) {
+          this.big(ctx, `block${(k * 2 + stock.y) % 5}`, 0, stock.x * t + STOCK_X[k % 3] * u, stock.y * t + (STOCK_Y[(k / 3) | 0] - 2) * u, u);
+        }
+      }
+      if (hall.plan && touches(b.x, b.y, b.w, b.h)) {
+        drawHallVariety(ctx, hall, 0, 0, t, 0, true, true, false, { fires: [], machines: [], lamps: [] });
       }
     }
     world.kegs.forEach(piece);
@@ -143,10 +149,14 @@ export class TileDrawer {
   }
 
   /** Capture the settled pixels of a hall (including its cached live variety, over sprites, and dusk) BEFORE refresh(). */
-  snapshotHall(box, world, nowMs = 0) {
+  snapshotHall(hall, world, nowMs = 0) {
+    const box = hall.bounds || hall;
     const st = this.still.tile, src = this.still.canvas;
     if (!st || !src || src.width <= 0 || src.height <= 0) return null;
-    const sx = box.x * st, sy = box.y * st, sw = box.w * st, sh = box.h * st;
+    const slotKey = `${box.x},${hall.rowIdx ?? box.y}`;
+    const prevHall = this._prevHalls.get(slotKey);
+    const srcBox = prevHall?.bounds || box;
+    const sx = srcBox.x * st, sy = srcBox.y * st, sw = box.w * st, sh = box.h * st;
     if (sw <= 0 || sh <= 0) return null;
     const snap = document.createElement("canvas");
     snap.width = sw;
@@ -162,30 +172,22 @@ export class TileDrawer {
       sctx.drawImage(src, cx0, cy0, cx1 - cx0, cy1 - cy0, cx0 - sx, cy0 - sy, cx1 - cx0, cy1 - cy0);
     }
     const u = st / 16;
-    const slotKey = `${box.x},${box.y}`;
-    const prevHall = this._prevHalls.get(slotKey);
     const prevLit = Boolean(prevHall && this._prevCrowd?.halls.has(prevHall.id));
     for (const d of this.live || []) {
-      if (d.x >= box.x && d.x < box.x + box.w && d.y >= box.y && d.y < box.y + box.h) {
+      if (d.x >= srcBox.x && d.x < srcBox.x + srcBox.w && d.y >= srcBox.y && d.y < srcBox.y + srcBox.h) {
         if (prevHall && d.hall && REPLACED_HALL_SPRITES.has(d.spr)) continue;
-        this.big(sctx, d.spr, 0, Math.round((d.x - box.x) * st), Math.round((d.y - box.y) * st), u, d.flip);
+        this.big(sctx, d.spr, 0, Math.round((d.x - srcBox.x) * st), Math.round((d.y - srcBox.y) * st), u, d.flip);
       }
     }
-    // Reuse the live cached variety layer so animations and room lighting stay seamless across reforge start
-    const cached = this._varietyCache.get(slotKey);
-    if (cached && cached.w > 0 && cached.h > 0) {
-      sctx.drawImage(cached.canvas, 0, 0, sw, sh);
-      if (cached.live?.fires?.length) {
-        snap._fires = cached.live.fires;
-        snap._drawT = cached.drawT || st;
-      }
-    } else if (prevHall) {
-      drawHallVariety(sctx, prevHall, box.x, box.y, st, nowMs, false, prevLit, Boolean(this._prevCrowd?.shops.has(`${prevHall.id}|levers`)));
+    // StillMap already includes the baked hall variety & lighting; attach live fire specs for seamless hold/sweep.
+    const liveSpec = prevHall ? hallLiveSpecs(prevHall) : null;
+    if (liveSpec?.fires.length) {
+      snap._fires = liveSpec.fires.map(f => ({ ...f, lit: prevLit }));
     }
     // Draw over sprites (stair_lamp, mine_mouth, desk_long + curio) after variety, matching live draw order
     for (const d of this.over || []) {
-      if (d.x >= box.x && d.x < box.x + box.w && d.y >= box.y && d.y < box.y + box.h) {
-        const dx = Math.round((d.x - box.x) * st), dy = Math.round((d.y - box.y) * st);
+      if (d.x >= srcBox.x && d.x < srcBox.x + srcBox.w && d.y >= srcBox.y && d.y < srcBox.y + srcBox.h) {
+        const dx = Math.round((d.x - srcBox.x) * st), dy = Math.round((d.y - srcBox.y) * st);
         this.big(sctx, d.spr, 0, dx, dy, u, d.flip);
         if (d.spr === "desk_long" && prevHall) {
           drawDeskCurio(sctx, dx, dy, u, roomStyleFor(prevHall.seed).desk, nowMs, true, prevLit);
@@ -193,7 +195,8 @@ export class TileDrawer {
       }
     }
     // Apply the hall's current dusk veil so a dark reused hall never flashes bright on frame 0 of a reforge
-    const dark = world ? (this._dusk.get(world.idx(box.x, box.y)) || 0) : 0;
+    const duskKey = prevHall ? `${srcBox.x},${prevHall.rowIdx ?? srcBox.y}` : slotKey;
+    const dark = this._dusk.get(duskKey) || 0;
     if (dark > 0.01) {
       sctx.globalAlpha = dark;
       sctx.fillStyle = "#09070d";
@@ -205,18 +208,20 @@ export class TileDrawer {
 
   /** Halls where nobody works lie in the dark, and so do their mines. The light goes and comes slowly. */
   _drawDusk(ctx, r, crowd, nowMs) {
-    const { world, tile: t, camX, camY } = r, step = r.reducedMotion ? 1 : Math.min(1, Math.max(0, nowMs - this._then) / 1800);
+    const { world, tile: t, camX, camY } = r, share = r.reducedMotion ? 1 : Math.min(1, Math.max(0, nowMs - this._then) / 900);
     this._then = nowMs;
-    for (const { id, side, bounds: b } of world.halls.values()) {
-      const slot = world.idx(b.x, b.y);
+    for (const { id, side, outer, step, rowIdx, bounds: b } of world.halls.values()) {
+      const slot = `${b.x},${rowIdx ?? b.y}`;
       const want = crowd.halls.has(id) ? 0 : NIGHT, was = this._dusk.get(slot) ?? want;
-      const dark = Math.abs(want - was) < 0.01 ? want : was + (want - was) * step;
+      const dark = Math.abs(want - was) < 0.01 ? want : was + (want - was) * share;
       this._dusk.set(slot, dark);
       if (!dark) continue;
-      const left = side === "left", beside = left ? 0 : b.x + b.w;
+      // The wall between two halls belongs to the inner one, and the rock out to the edge of the map to the outer one
+      const left = side === "left", x0 = left ? b.x : b.x + 1, end = left ? 0 : b.x + b.w;
       ctx.globalAlpha = dark;
       ctx.fillStyle = "#09070d";
-      for (const [x, y, w, h] of [[b.x, b.y, b.w, b.h], [left ? b.x : b.x + 1, b.y + b.h, b.w - 1, HALL_STEP - b.h], [beside, b.y, left ? b.x : world.width - beside, HALL_STEP]]) {
+      for (const [x, y, w, h] of [outer ? [x0, b.y, b.w - 1, b.h] : [b.x, b.y, b.w, b.h], [x0, b.y + b.h, b.w - 1, step - b.h],
+        ...(outer ? [[end, b.y, left ? b.x : world.width - end, step]] : [])]) {
         ctx.fillRect(x * t - camX, y * t - camY, w * t, h * t);
       }
     }
@@ -227,19 +232,13 @@ export class TileDrawer {
     if (!this.ready) return false;
     const { world, sim, tile: t, camX, camY, viewW, viewH, reducedMotion } = r, u = t / 16;
     // Sync builders BEFORE refresh() overwrites this.still so any changed hall snapshots its old pixels first.
-    if (r.builders) r.builders.sync(world, sim, nowMs, reducedMotion, box => this.snapshotHall(box, world, nowMs));
+    if (r.builders) r.builders.sync(world, sim, nowMs, reducedMotion, hall => this.snapshotHall(hall, world, nowMs));
     this.refresh(world, t);
     if (this._prevVersion !== world.version) {
       this._prevVersion = world.version;
       this._prevHalls.clear();
-      const activeSlots = new Set();
       for (const hall of world.halls.values()) {
-        const slot = `${hall.bounds.x},${hall.bounds.y}`;
-        this._prevHalls.set(slot, hall);
-        activeSlots.add(slot);
-      }
-      for (const slot of this._varietyCache.keys()) {
-        if (!activeSlots.has(slot)) this._varietyCache.delete(slot);
+        this._prevHalls.set(`${hall.bounds.x},${hall.rowIdx ?? hall.bounds.y}`, hall);
       }
     }
     this.still.show(ctx, r);
@@ -271,7 +270,7 @@ export class TileDrawer {
       if (d.hall && REPLACED_HALL_SPRITES.has(d.spr) && world.halls.get(d.hall)?.plan) return;
       stand(d);
     });
-    drawRoomVarietyLive(ctx, r, crowd, nowMs, this._varietyCache, this._light.canvas, this._light.paintVer);
+    drawRoomVarietyLive(ctx, r, crowd, nowMs);
     drawMineTrains(ctx, r, nowMs);
     for (const d of this.over) if (!lit(d)) stand(d);
     this._drawDusk(ctx, r, crowd, nowMs);
@@ -311,6 +310,8 @@ export class TileDrawer {
 
     // Who stands farther back is drawn first, and a table hides the feet of those behind it
     const units = unitsInSight(r), allUnits = [...sim.activeUnits.values()];
+    const parentIds = new Set();
+    for (const u of allUnits) if (u.parent) parentIds.add(u.parent);
     const shownOver = this.over.filter(d => lit(d) && (!r.builders || r.builders.revealed(d.hall, d.x + 1, nowMs)));
     const masons = r.builders ? r.builders.visibleMasons(world, sim, nowMs, reducedMotion) : [];
     const actors = [
@@ -321,7 +322,7 @@ export class TileDrawer {
     for (const item of actors) {
       if (item.d) stand(item.d);
       else if (item.mason) drawMasonSprite(ctx, item.mason, r, nowMs);
-      else drawDwarf(ctx, this, r, item.unit, nowMs, allUnits);
+      else drawDwarf(ctx, this, r, item.unit, nowMs, allUnits, parentIds);
     }
     drawSwarmAndRituals(ctx, r, units, nowMs);
     if (r.builders) drawBuildersGfx(ctx, r, r.builders, nowMs);

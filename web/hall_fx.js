@@ -2,7 +2,7 @@
 import { ELEMENTS } from "./fengshui.js";
 import { hashStr } from "./names.js";
 import { PAL, PROVIDER_COLOR } from "./palette.js";
-import { HALL } from "./plans.js";
+import { HALL, columnOf } from "./plans.js";
 import { shineOf } from "./light.js";
 import { rFn } from "./room_variety.js";
 
@@ -114,6 +114,10 @@ export function rollTrain(id, home, lo, hi, top, nowMs, { defaultDir = 1, defaul
     return s;
   }
   s.parked = false;
+  if (s.x < lo - 1 || s.x > hi + 1) {
+    s.x = Math.max(lo, Math.min(hi, home));
+    s.v = 0;
+  }
   if (s.x < lo) s.dir = 1;
   else if (s.x > hi) s.dir = -1;
   const room = s.dir > 0 ? hi - s.x : s.x - lo;
@@ -182,44 +186,57 @@ function cartSpriteOf(style, failed, lead, dir, u) {
   rpx(5, 7, 6, 1, style.trim);
   rpx(3, 7, 1, 1, "#fff6c888"); rpx(12, 7, 1, 1, "#fff6c888");
   if (lead) rpx(dir > 0 ? 15 : 0, 8, 1, 3, style.trim);
+  // Pre-baked dark wheel rims (only the 2px rim highlight animates when moving)
+  rpx(3, 10, 3, 3, "#140c1c"); rpx(10, 10, 3, 3, "#140c1c");
   CART_SPRITE_CACHE.set(key, canvas);
   return canvas;
 }
 
 /** Draw one mine cart using its cached body/cargo sprite plus distance-driven wheels, headlamp and sparks. */
 function drawMineCart(ctx, cx, cy, u, dir, style, { lead = false, moving = false, failed = false, nowMs = 0, reducedMotion = false, dist = 0 } = {}) {
-  const rpx = rFn(ctx, cx, cy, u);
-  ctx.save();
+  const px = Math.round(cx), py = Math.round(cy);
+  const w1 = Math.max(1, Math.round(u)), w2 = Math.max(1, Math.round(2 * u));
   if (lead && moving) {
     ctx.globalAlpha = 0.24;
     ctx.drawImage(shineOf(failed ? PAL.red : PAL.yellow), Math.round(cx + (dir > 0 ? 5 : -15) * u), Math.round(cy - 4 * u), Math.round(20 * u), Math.round(16 * u));
     ctx.globalAlpha = 1;
   }
   const spr = cartSpriteOf(style, failed, lead, dir, u);
-  ctx.drawImage(spr, Math.round(cx), Math.round(cy), Math.round(16 * u), Math.round(13 * u));
+  ctx.drawImage(spr, px, py, Math.round(16 * u), Math.round(13 * u));
   if (lead) {
-    rpx(dir > 0 ? 12 : 2, 7, 2, 2, moving ? (failed ? PAL.red : PAL.yellow) : "#8595a1");
+    ctx.fillStyle = moving ? (failed ? PAL.red : PAL.yellow) : "#8595a1";
+    ctx.fillRect(Math.round(cx + (dir > 0 ? 12 : 2) * u), Math.round(cy + 7 * u), w2, w2);
   }
   // Small animated top accent on gears/coils
   if (moving && !reducedMotion) {
-    if (style.kind === "gears") rpx((Math.floor(nowMs / 200) & 1) ? 4 : 5, 0, 2, 1, failed ? PAL.yellow : style.accent);
-    else if (style.kind === "coils" && (Math.floor(nowMs / 200) & 1)) rpx(7, -1, 2, 2, "#fff6c8");
-  }
-  // Distance-driven wheels slow and stop smoothly with the train
-  const spin = moving && !reducedMotion ? (Math.floor(Math.abs(dist) * 16 / 3) & 1) : 0;
-  for (const wx of [3, 10]) {
-    rpx(wx, 10, 3, 3, "#140c1c");
-    rpx(wx + (spin ? (dir > 0 ? 1 : 0) : (dir > 0 ? 0 : 1)), 11, 2, 1, "#d2aa99");
-  }
-  if (moving && !reducedMotion) {
-    if ((Math.floor(nowMs / 100) & 1) === 0) rpx(dir > 0 ? 0 : 15, 12, 2, 1, failed ? PAL.red : PAL.orange);
-    if (failed) {
-      const rise = (nowMs / 450) % 1;
-      ctx.globalAlpha = (1 - rise) * 0.75;
-      rpx(6 + Math.sin(rise * 6) * 2, -rise * 8, 3, 3, rise < 0.45 ? PAL.red : "#4e4a4e");
+    if (style.kind === "gears") {
+      ctx.fillStyle = failed ? PAL.yellow : style.accent;
+      ctx.fillRect(Math.round(cx + ((Math.floor(nowMs / 200) & 1) ? 4 : 5) * u), py, w2, w1);
+    } else if (style.kind === "coils" && (Math.floor(nowMs / 200) & 1)) {
+      ctx.fillStyle = "#fff6c8";
+      ctx.fillRect(Math.round(cx + 7 * u), Math.round(cy - u), w2, w2);
     }
   }
-  ctx.restore();
+  // Distance-driven wheel spokes slow and stop smoothly with the train
+  const off = (moving && !reducedMotion ? (Math.floor(Math.abs(dist) * 16 / 3) & 1) : 0) ? (dir > 0 ? 1 : 0) : (dir > 0 ? 0 : 1);
+  const wy = Math.round(cy + 11 * u);
+  ctx.fillStyle = "#d2aa99";
+  ctx.fillRect(Math.round(cx + (3 + off) * u), wy, w2, w1);
+  ctx.fillRect(Math.round(cx + (10 + off) * u), wy, w2, w1);
+  if (moving && !reducedMotion) {
+    if ((Math.floor(nowMs / 100) & 1) === 0) {
+      ctx.fillStyle = failed ? PAL.red : PAL.orange;
+      ctx.fillRect(Math.round(cx + (dir > 0 ? 0 : 15) * u), Math.round(cy + 12 * u), w2, w1);
+    }
+    if (failed) {
+      const rise = (nowMs / 450) % 1;
+      const w3 = Math.max(1, Math.round(3 * u));
+      ctx.globalAlpha = (1 - rise) * 0.75;
+      ctx.fillStyle = rise < 0.45 ? PAL.red : "#4e4a4e";
+      ctx.fillRect(Math.round(cx + (6 + Math.sin(rise * 6) * 2) * u), Math.round(cy - rise * 8 * u), w3, w3);
+      ctx.globalAlpha = 1;
+    }
+  }
 }
 
 /** Deterministic 7x7 mirrored crest stitch used on hall carpets and doorway shields. */
@@ -242,7 +259,7 @@ export function paintHallHeraldry(ctx, world, t) {
     if (!hall.plan) continue;
     const { bounds: b, side, plan } = hall, left = side === "left";
     const laneY = (b.y + HALL.lane) * t;
-    const col = c => (left ? 22 + c : 61 - c);
+    const col = columnOf(side, b);
     // Woven runner medallions (3 along the carpet)
     for (const c of [2, 8, 14]) {
       const cx = col(c) * t + 7.5 * u, cy = laneY + 4 * u;
@@ -266,8 +283,9 @@ export function paintHallHeraldry(ctx, world, t) {
 }
 
 /** Guild sash color shared between a master dwarf and its subagents. */
-export function swarmColor(unit, units) {
+export function swarmColor(unit, units, parentIds = null) {
   if (unit.parent) return SWARM_COLORS[Math.abs(hashSimple(unit.parent)) % SWARM_COLORS.length];
+  if (parentIds) return parentIds.has(unit.id) ? SWARM_COLORS[Math.abs(hashSimple(unit.id)) % SWARM_COLORS.length] : null;
   for (const other of units) if (other.parent === unit.id) return SWARM_COLORS[Math.abs(hashSimple(unit.id)) % SWARM_COLORS.length];
   return null;
 }
@@ -668,7 +686,6 @@ export function drawLivingMines(ctx, r, nowMs) {
       const col = failed ? PAL.red : running ? PAL.green : "#8ff7a3";
       const pulse = reducedMotion ? 0.9 : 0.65 + 0.35 * Math.sin(nowMs / (failed ? 180 : 340));
       const ly = (hall.bounds.y + 5.65) * t - camY;
-      ctx.save();
       for (const sx of [hall.stairsX + 0.15, hall.stairsX + 2.85]) {
         const lx = sx * t - camX;
         const halo = Math.round(1.6 * t);
@@ -680,7 +697,7 @@ export function drawLivingMines(ctx, r, nowMs) {
         ctx.fillStyle = col;
         ctx.fillRect(Math.round(lx - u), Math.round(ly - u), Math.max(2, Math.round(2 * u)), Math.max(2, Math.round(2 * u)));
       }
-      ctx.restore();
+      ctx.globalAlpha = 1;
     }
   }
 }

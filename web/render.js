@@ -2,10 +2,11 @@ import { G, PAL, PROVIDER_COLOR } from "./palette.js";
 import { TextDrawer } from "./draw_text.js";
 import { TileDrawer } from "./draw_tiles.js";
 import { Builders } from "./builders.js";
-import { HALLS_Y, HALL_STEP } from "./halls.js";
+import { HALLS_Y } from "./halls.js";
 
-const TEXT_SIZES = [8, 16, 24, 32, 40, 48];
-const GFX_SIZES = [16, 32, 48];
+/** The steps of the zoom: how many pixels wide a tile is, in both looks. */
+export const SIZES = [8, 16, 24, 32, 40, 48];
+const ROOMY = 74;   // as many rows as two rows of halls need
 
 function loadGfxPref() {
   try {
@@ -68,10 +69,6 @@ export class Renderer {
     const cy = (this.camY + this.viewH / 2) / this.tile;
     this.gfx = !this.gfx;
     try { localStorage.setItem("vibe-castle-gfx", this.gfx ? "1" : "0"); } catch {}
-    const allowed = this.gfx ? GFX_SIZES : TEXT_SIZES;
-    if (!allowed.includes(this.tile)) {
-      this.tile = allowed.reduce((a, b) => (Math.abs(b - this.tile) < Math.abs(a - this.tile) ? b : a), 16);
-    }
     this.camX = Math.round(cx * this.tile - this.viewW / 2);
     this.camY = Math.round(cy * this.tile - this.viewH / 2);
     this._clampCam();
@@ -82,17 +79,17 @@ export class Renderer {
     this.resize();
     this._savedView = null;
     const w = this.world.width;
-    const choices = this.gfx ? [16, 32, 48] : [16, 24, 32];
+    const choices = SIZES.slice(1);
     let best = 16;
     for (const sz of choices) {
       if (w * sz <= this.viewW) best = sz;
     }
     this.tile = best;
     this.camX = Math.round((w * this.tile - this.viewW) / 2);
-    const rows = Math.min(this.world.hallRows, Math.max(1, Math.floor(this.viewH / this.tile / HALL_STEP)));
-    this.camY = Math.max(0, Math.min((HALLS_Y - 1) * this.tile, (HALLS_Y + rows * HALL_STEP - 1) * this.tile - this.viewH));
+    const rows = this.world.rowsIn(this.viewH / this.tile), end = this.world.endOf(rows);
+    this.camY = Math.max(0, Math.min((HALLS_Y - 1) * this.tile, (end - 1) * this.tile - this.viewH));
     this._showWork();
-    this._opening = { x: this.camX, y: this.camY, tile: this.tile, rows };
+    this._opening = { x: this.camX, y: this.camY, tile: this.tile, end };
   }
 
   /** When the first view shows nobody at work, as in a narrow window, move to where most dwarves work or wait. */
@@ -116,9 +113,8 @@ export class Renderer {
   fitWhole() {
     this.resize();
     const w = this.world.width, h = this.world.height;
-    const choices = this.gfx ? [8, 16, 32] : [8, 16, 24, 32];
     let best = 8;
-    for (const sz of choices) {
+    for (const sz of SIZES) {
       if (w * sz <= this.viewW && h * sz <= this.viewH) best = sz;
     }
     this.tile = best;
@@ -148,7 +144,7 @@ export class Renderer {
 
   zoom(delta, anchorX = null, anchorY = null) {
     this._savedView = null;
-    const sizes = this.gfx ? GFX_SIZES : TEXT_SIZES;
+    const sizes = SIZES;
     let idx = sizes.indexOf(this.tile);
     if (idx < 0) {
       idx = delta > 0 ? sizes.findIndex(s => s > this.tile) : sizes.length - 1;
@@ -171,7 +167,7 @@ export class Renderer {
 
   cycleZoom() {
     this._savedView = null;
-    const sizes = this.gfx ? GFX_SIZES : [16, 24, 32];
+    const sizes = SIZES.slice(1);
     const idx = sizes.indexOf(this.tile);
     const nextTile = sizes[(idx + 1) % sizes.length];
     const ax = this.viewW / 2, ay = this.viewH / 2;
@@ -200,20 +196,17 @@ export class Renderer {
   }
 
   _clampCam() {
-    const mapW = this.world.width * this.tile, mapH = this.world.height * this.tile;
     const pad = this.tile * 4;
-    if (mapW <= this.viewW) {
-      const mid = Math.round((mapW - this.viewW) / 2);
-      this.camX = Math.max(mid - pad, Math.min(mid + pad, this.camX));
-    } else {
-      this.camX = Math.max(-pad, Math.min(mapW - this.viewW + pad, this.camX));
-    }
-    if (mapH <= this.viewH) {
-      const mid = Math.round((mapH - this.viewH) / 2);
-      this.camY = Math.max(mid - pad, Math.min(mid + pad, this.camY));
-    } else {
-      this.camY = Math.max(-pad, Math.min(mapH - this.viewH + pad, this.camY));
-    }
+    /** The first and the last place of the camera on a map so many pixels long. */
+    const range = (map, view) => {
+      const mid = Math.round((map - view) / 2);
+      return map <= view ? [mid - pad, mid + pad] : [-pad, map - view + pad];
+    };
+    const [left, right] = range(this.world.width * this.tile, this.viewW);
+    // Below a castle with one row of halls there is still room to look at: the picture must not jump when a spare row closes
+    const now = range(this.world.height * this.tile, this.viewH), roomy = range(Math.max(ROOMY, this.world.height) * this.tile, this.viewH);
+    this.camX = Math.max(left, Math.min(right, this.camX));
+    this.camY = Math.max(Math.min(now[0], roomy[0]), Math.min(Math.max(now[1], roomy[1]), this.camY));
   }
 
   screenToTile(clientX, clientY) {
@@ -230,7 +223,7 @@ export class Renderer {
     const start = this._opening;
     if (start) {
       if (this.camX !== start.x || this.camY !== start.y || this.tile !== start.tile || this.follow) this._opening = null;
-      else if (start.rows < this.world.hallRows && (start.rows + 1) * HALL_STEP * this.tile <= this.viewH) this.startView();
+      else if (start.end !== this.world.endOf(this.world.rowsIn(this.viewH / this.tile))) this.startView();
     }
     if (this._mapHeight !== this.world.height) {
       this._mapHeight = this.world.height;

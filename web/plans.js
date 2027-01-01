@@ -103,10 +103,13 @@ export function furnish(world, name, x, y, { flip = false, hall = null, spr = nu
 export const lay = (world, spr, x, y, opts = {}) => world.decor.push({ spr, x, y, row: y, flat: true, hall: null, ...opts });
 
 // ---- the hall of a project ----
-// Column 0 is the farthest from the corridor, column 16 is beside the door to it. Row 0 is the top wall, row 10 the bottom wall. The mine lies below: mine.js.
+// Column 0 is the farthest from the corridor, column 16 is beside the door to it, or to the hall between them. Row 0 is the top wall, row 10 the bottom wall. The mine lies below: mine.js.
 
 /** lane: the row of the runner from the door on. stairs: the way down to the mine, three columns wide; its last two rows lie in the rock. */
 export const HALL = { w: 19, h: 11, lane: 5, stairs: { col: 7, row: 7, h: 6 } };
+
+/** Gives the place of a column on the map, for something w tiles wide. The halls on the right are the mirror image of those on the left. */
+export const columnOf = (side, bounds) => (c, w = 1) => side === "left" ? bounds.x + 1 + c : bounds.x + HALL.w - 1 - c - w;
 
 /** The floor of each workshop: the colour of its edge while somebody works there, then which one, its first column and row. */
 export const HALL_FLOORS = [

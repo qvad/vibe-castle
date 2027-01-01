@@ -72,11 +72,11 @@ export function drawEdges(ctx, drawer, { world, hover, tile: t, camX, camY, view
 
 // A rebuild replaces the signs. Remember the full label at each position, before fitting it to the wall.
 function changeAt(r, sign, nowMs) {
-  const { bounds, label } = r.world.halls.get(sign.hall), slot = r.world.idx(bounds.x, bounds.y);
+  const { bounds, label, rowIdx } = r.world.halls.get(sign.hall), slot = `${bounds.x},${rowIdx ?? bounds.y}`;
   r.signNames ??= new Map();   // shared by both looks
   if (r.signVersion !== r.world.version) {   // a row that was closed has no old name when it opens again
     r.signVersion = r.world.version;
-    const open = new Set([...r.world.halls.values()].map(h => r.world.idx(h.bounds.x, h.bounds.y)));
+    const open = new Set([...r.world.halls.values()].map(h => `${h.bounds.x},${h.rowIdx ?? h.bounds.y}`));
     for (const key of r.signNames.keys()) if (!open.has(key)) r.signNames.delete(key);
   }
   let entry = r.signNames.get(slot);

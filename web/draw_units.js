@@ -30,16 +30,13 @@ function reforgeDrawPos(r, u, nowMs) {
 }
 
 function drawVeteranTrim(ctx, px, py, u) {
-  ctx.save();
-  ctx.translate(px, py);
-  ctx.scale(u, u);
+  const h1 = Math.max(1, Math.round(u));
   ctx.fillStyle = "#140c1c";
-  ctx.fillRect(5, 0, 6, 2);
+  ctx.fillRect(Math.round(px + 5 * u), py, Math.round(6 * u), Math.round(2 * u));
   ctx.fillStyle = PAL.yellow;
-  ctx.fillRect(6, 0, 4, 1);
+  ctx.fillRect(Math.round(px + 6 * u), py, Math.round(4 * u), h1);
   ctx.fillStyle = "#fff6c8";
-  ctx.fillRect(7, 0, 2, 1);
-  ctx.restore();
+  ctx.fillRect(Math.round(px + 7 * u), py, Math.round(2 * u), h1);
 }
 
 function drawCarriedCrate(ctx, px, py, u, salt, bob) {
@@ -203,7 +200,7 @@ function drawDeskQuill(ctx, px, py, u, tick, waiting) {
   ctx.restore();
 }
 
-export function drawDwarf(ctx, drawer, r, u, nowMs, allUnits = null) {
+export function drawDwarf(ctx, drawer, r, u, nowMs, allUnits = null, parentIds = null) {
   const { world, sim, tile: t, camX, camY, reducedMotion } = r, sc = t / 16;
   const anim = reducedMotion ? 0 : Math.floor(nowMs / 380), blinkOn = reducedMotion || Math.floor(nowMs / 420) % 2 === 0;
   const tick = reducedMotion ? 0 : Math.floor(nowMs / 120);
@@ -254,7 +251,7 @@ export function drawDwarf(ctx, drawer, r, u, nowMs, allUnits = null) {
     }
 
     // Master/subagent guild sash badge
-    const sash = allUnits ? swarmColor(u, allUnits) : null;
+    const sash = (parentIds || allUnits) ? swarmColor(u, allUnits, parentIds) : null;
     if (sash) {
       ctx.globalAlpha = 1;
       ctx.fillStyle = "#140c1c";

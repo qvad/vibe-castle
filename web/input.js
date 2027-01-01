@@ -138,11 +138,20 @@ export function installInput({ canvas, overview, world, sim, renderer, screens, 
     }
     drag = null;
   });
+  // A notch of a mouse wheel is one step. A trackpad sends dozens of small moves for one stroke: they are added up, so that it stops at the sizes between.
+  let turned = 0, lastWheel = 0, lastStep = 0;
   canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
     card.hide();
     const rect = canvas.getBoundingClientRect();
-    renderer.zoom(e.deltaY < 0 ? 1 : -1, (e.clientX - rect.left) / scale, (e.clientY - rect.top) / scale);
+    const move = e.deltaY * (e.deltaMode ? 40 : e.ctrlKey ? 8 : 1), fresh = e.timeStamp - lastWheel > 250;   // ctrlKey: two fingers that spread or close
+    if (!move) return;
+    lastWheel = e.timeStamp;
+    turned = fresh || turned * move < 0 ? move : turned + move;
+    if (!fresh && (Math.abs(turned) < 100 || e.timeStamp - lastStep < 120)) return;
+    turned = 0;
+    lastStep = e.timeStamp;
+    renderer.zoom(move < 0 ? 1 : -1, (e.clientX - rect.left) / scale, (e.clientY - rect.top) / scale);
   }, { passive: false });
 
   // Touch pan / pinch / tap on canvas

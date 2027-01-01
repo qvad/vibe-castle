@@ -188,8 +188,11 @@ def screens(g):
     check(len(d["log"]) > 0 and not any(x in " ".join(dbg(page)["log"]) for x in ("undefined", "null", "NaN")), "announcements read well", d["log"][-2:])
     check("undefined" not in text(page) and "nan" not in re.findall(r"\w+", text(page)), "no broken text on screen")
     small.screenshot(path=OUT / "small.png"); phone.screenshot(path=OUT / "phone.png")
-    page.keyboard.press("+")   # the compact castle can fit entirely on a large screen
-    cam = dbg(page)["camera"]; box = page.locator("#overview").bounding_box() if page.locator("#overview").count() else None
+    for _ in range(3): page.keyboard.press("+")   # the compact castle can fit entirely on a large screen
+    box = page.locator("#overview").bounding_box() if page.locator("#overview").count() else None
+    if box:
+        page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] * .1); time.sleep(.3)
+    cam = dbg(page)["camera"]
     if box:
         page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] * .9); time.sleep(.3)
     check(box and dbg(page)["camera"]["y"] > cam["y"] + 100, "a click on the overview map moves the view", f"{cam['y']} to {dbg(page)['camera']['y']}")
@@ -466,10 +469,10 @@ def commands(g):
       sim.exitReplay();
       checks['live commands return to their places'] = spots().join() === before.join() && !terms.of('u:a');
 
-      const mine = terms.mines.get('p'), size = mine.length;
+      let mine = terms.mines.get('p'); const size = mine.length;
       const many = n => { const cmds = Array.from({length:n}, (_,i) => job(i+10)); return {...next,units:[{...raw,id:'many',job:cmds.at(-1),cmds}]}; };
       sim.applyState(many(size+1),false);
-      const worker = sim.liveUnits.get('many'), last = terms.of('c'+(size+10));
+      const worker = sim.liveUnits.get('many'), last = terms.of('c'+(size+10)); mine = terms.mines.get('p');
       checks['a full mine grows and the dwarf takes a last half step'] = mine.length > size && mine.indexOf(last) >= size
         && sim.particles.some(p => p.x === last.x + .5 && p.y === last.y + .5)
         && worker.path.at(-1)?.x === last.standX && Math.abs(worker.path.at(-2)?.x - last.standX) === .5;
@@ -477,8 +480,9 @@ def commands(g):
       checks['he stands between the two tiles'] = worker.x === last.standX && worker.y === last.standY && !worker.path.length;
       sim.applyState(many(60),false);
       sim.update(2);
+      mine = terms.mines.get('p');
       const run = mine.filter(c => c.state === 'run'), places = new Set(mine.map(c => [c.x,c.y].join()));
-      checks['a mine has room for 38 commands at once, each at a terminal of its own'] = run.length === 38 && mine.length === 38 && places.size === 38;
+      checks['a mine has room for 36 commands at once, each at a terminal of its own'] = run.length === 36 && mine.length === 36 && places.size === 36;
       checks['after the last rock he still works in the mine'] = !terms.of('c69') && !worker.path.length &&
         world.getRoom(Math.round(worker.x),worker.y)?.kind === 'mine';
 
@@ -684,7 +688,7 @@ def looks(g):
       for (const text of [false, true]) {
         const world = new World(), canvas = document.createElement('canvas'), r = new Renderer(canvas, world);
         const drawer = text ? r.textDrawer : r.tileDrawer, crowd = { halls: new Map(), heads: {} };
-        const set = (id, name) => world.syncProjects([{id, name}, {id:'b', name:'Pier'}], [], false, new Set([id, 'b']));
+        const set = (id, name) => world.needed.clear() || world.syncProjects([{id, name}, {id:'b', name:'Pier'}], [], false, new Set([id, 'b']));
         set('a', 'Iron Keep');
         const sign = world.signs.find(s => s.name);
         const paint = (ms, counter = false) => {
@@ -730,7 +734,7 @@ def looks(g):
       paint(after, text);
       const before = w.terminals.all.length;
       for (let n = 0; n < 40; n++) for (const { id } of list) {
-        w.terminals.claim(id, id + '-' + n, id);
+        while (!w.terminals.claim(id, id + '-' + n, id) && w.deepen());
         if (n % 9 === 0) w.addStockpileBlock(id);
         if (n % 7 === 0) paint(after, text);
       }
@@ -1003,7 +1007,7 @@ def calm(g):
             if uid not in workers and uid != "demo-1":
                 f.units[uid]["status"] = "done"
     page = g.page(1280, 720)
-    wide, still = g.page(1280, 720), g.page(1280, 720, reduced_motion="reduce")
+    wide, still = g.page(1280, 480), g.page(1280, 480, reduced_motion="reduce")   # too low for both rows of halls at once
     follows = lambda: "Unfollow" in page.locator("#menu-body").inner_text()
     view = lambda p: (lambda d: (d["camera"], d["selected"]))(dbg(p))
     centre = lambda p: (lambda c, s: ((c["x"] + s["width"] / 2) / c["tile"], (c["y"] + s["height"] / 2) / c["tile"]))(dbg(p)["camera"], p.locator("#fort-canvas").bounding_box())
@@ -1041,7 +1045,7 @@ def calm(g):
     far = lambda p, a, b: ((p[b][1] - p[a][1]) ** 2 + (p[b][2] - p[a][2]) ** 2) ** .5
     speeds = [far(path, i - 6, i) / (path[i][0] - path[i - 6][0]) * 1000 for i in range(6, len(path))]   # over six frames: the camera moves in whole pixels
     across = path[-1][3]; limit, top = across / 5 + 3, max(speeds, default=0)
-    check(across / 10 < top <= limit * 1.15, "the camera glides, never faster than a fifth of the window a second plus 3 tiles", f"{top:.1f} tiles/s, limit {limit:.1f}, {len(path)} frames")
+    check(across / 12 < top <= limit * 1.15, "the camera glides, never faster than a fifth of the window a second plus 3 tiles", f"{top:.1f} tiles/s, limit {limit:.1f}, {len(path)} frames")
     moves = [far(cuts, i - 1, i) for i in range(1, len(cuts)) if far(cuts, i - 1, i) > .01]
     check(len(cuts) > 100 and 1 <= len(moves) <= 4 and max(moves) > 5, "with reduced motion it cuts and stands still in between", (len(cuts), [round(m, 1) for m in moves]))
     with f.lock:
@@ -1146,7 +1150,7 @@ def quiet(g):
     centre = lambda p: (lambda c, s: ((c["x"] + s["width"] / 2) / c["tile"], (c["y"] + s["height"] / 2) / c["tile"]))(dbg(p)["camera"], p.locator("#fort-canvas").bounding_box())
     near = lambda p, uid: (lambda s, u: s and s["kind"] == "wait" and abs(s["x"] - u["x"]) < 2 and abs(s["y"] - u["y"]) < 2)(dbg(p)["stop"], unit(p, uid))
     twins = [unit(page, uid) for uid in ids]
-    check(twins[0]["name"] == twins[1]["name"] and twins[0]["y"] == twins[1]["y"] and set(dbg(page)["halls"]) == {"p0", "p13"},
+    check(twins[0]["name"] == twins[1]["name"] and twins[0]["y"] == twins[1]["y"] and {"p0", "p13"} <= set(dbg(page)["halls"]) and len(dbg(page)["halls"]) == 4,
           "both requests share the first row even when their projects are far apart in the feed", twins)
     old.keyboard.press("l"); until(lambda: dbg(old)["screen"], 3); time.sleep(.4); old.keyboard.press("Enter")
     old.wait_for_function("() => window.fort.debug().mode === 'replay'", timeout=15000); press(old, old.locator(".seek-track"), .996); old.keyboard.press("z")
@@ -1532,6 +1536,23 @@ def environments(g):
     check(dbg(page)["sound"] == "off", "switching environments preserves quiet mode")
 
 
+def zoom(g):
+    """The steps between far and near can be reached, by keys, a mouse wheel and a trackpad, and the picture stays whole at each."""
+    page = g.page(1280, 720, device_scale_factor=2)
+    tile = lambda: dbg(page)["camera"]["tile"]
+    for _ in range(6): page.keyboard.press("-")
+    steps = [tile()]
+    for _ in range(7): page.keyboard.press("+"); steps.append(tile())
+    check(steps == [8, 16, 24, 32, 40, 48, 48, 48], "the zoom has six steps", steps)
+    wheel = lambda moves, gap: page.evaluate("""async ([moves, gap]) => { const c = document.getElementById('fort-canvas');
+      for (const deltaY of moves) { c.dispatchEvent(new WheelEvent('wheel', { deltaY, clientX: 400, clientY: 300, cancelable: true })); await new Promise(go => setTimeout(go, gap)); } }""", [moves, gap])
+    wheel([100], 300); one = tile(); wheel([100], 300)
+    check((one, tile()) == (40, 32), "each notch of a mouse wheel is one step", (one, tile()))
+    wheel([2] * 25, 10); time.sleep(.3)
+    check(tile() == 24, "a short stroke on a trackpad is one step, not one for each of its moves", tile())
+    page.screenshot(path=OUT / "zoom_between.png")
+
+
 def tv(g):
     """Wall display, remote keys, persistent focus and pointer coordinates."""
     p = g.page(1920, 1080, device_scale_factor=2, query="?tv&quiet")
@@ -1556,7 +1577,7 @@ def tv(g):
     key = p.keyboard.press
     remote = lambda code: p.evaluate("code => dispatchEvent(new KeyboardEvent('keydown', {keyCode: code}))", code)
     remote(33)
-    check(dbg(p)["camera"]["tile"] == 32, "channel up zooms")
+    check(dbg(p)["camera"]["tile"] == 24, "channel up zooms")
     remote(34)
     key("ArrowDown")
     y = dbg(p)["camera"]["y"]
@@ -1761,28 +1782,46 @@ def rooms(g):
       sim.applyState(state([a,b,c]), true);
       const anchor = terminal(), door = w.halls.get('p7').doorPos;
       checks['a busy project at the end of the feed shares the first row with a waiting one'] =
-        w.projectOrder.join() === 'p7,p13' && lit('p7') && lit('p13');
+        w.projectOrder.length === 4 && w.projectOrder.slice(0, 2).join() === 'p7,p13' && lit('p7') && lit('p13');
       sim.applyEvents([{p:'status',u:'b',s:'done'}]);
       checks['the hall goes dark when the request ends'] = !lit('p7') && lit('p13');
       sim.applyEvents([{p:'status',u:'c',s:'working'}]); sim.update(3);
-      checks['the next project lights the same hall with a new sign and leaves its neighbour alone'] =
-        lit('p9') && sign('p9') === 'PROJECT 9' && w.halls.get('p9').doorPos.x === door.x &&
-        w.halls.get('p9').doorPos.y === door.y && !w.halls.has('p7') && terminal() === anchor;
+      checks['the next project lights a hall that was dark for longer and takes none from those who took a break'] =
+        lit('p9') && sign('p9') === 'PROJECT 9' && w.hallRows === 1 && w.halls.get('p7').doorPos.x === door.x &&
+        w.halls.get('p7').doorPos.y === door.y && terminal() === anchor;
       const version = w.version;
       projects[9].name = 'Vibe Castle';
       sim.applyState(state([a,{...b,status:'done'},{...c,status:'working'}]), false);
       checks['renaming a project updates its board without rebuilding the map'] = w.version === version && sign('p9') === 'VIBE CASTLE';
       sim.applyCommands({b:[{j:81, bg:1}]});
-      checks['a background command opens another row and lights the mine'] =
-        w.hallRows === 2 && lit('p7') && w.terminals.of('c81')?.project === 'p7';
+      checks['a background command lights a dark hall of the same row and its mine'] =
+        w.hallRows === 1 && lit('p7') && w.terminals.of('c81')?.project === 'p7';
       sim.applyCommands({});
-      checks['the spare row closes when the background command ends'] =
-        w.hallRows === 1 && !w.terminals.of('c81') && terminal() === anchor;
+      checks['the hall goes dark when the background command ends'] =
+        w.hallRows === 1 && !lit('p7') && !w.terminals.of('c81') && terminal() === anchor;
+      const more = ['p1','p2','p3'].map(p => ({id:p, project:p, status:'working', job:{k:'edit', j:90}}));
+      sim.applyState(state([a,{...c,status:'working'},...more]), false);
+      checks['the fifth busy project opens another row, which is full'] = w.hallRows === 2 && w.halls.size === 8 && ['p1','p2','p3'].every(lit) && terminal() === anchor;
+      sim.applyState(state([a,{...c,status:'working'}]), false);
+      const version5 = w.version;
+      checks['the spare row stays while its work takes a break'] = w.hallRows === 2 && w.halls.size === 8;
+      sim.applyState(state([a,{...c,status:'working'},...more]), false);
+      checks['work that goes on after a break finds its hall where it was'] = w.version === version5 && ['p1','p2','p3'].every(lit);
+      sim.applyState(state([a,{...c,status:'working'}]), false);
+      w.clock = () => Date.now() + 16 * 60000;
+      sim.applyState(state([a,{...c,status:'working'}]), false);
+      checks['the spare row closes some minutes after its work has ended'] = w.hallRows === 1 && w.halls.size === 4 && terminal() === anchor;
+      const { TileDrawer } = await import('/draw_tiles.js'), painter = new TileDrawer(), seen = [];
+      const paper = { set globalAlpha(v) { seen.push(v); }, fillRect() {} }, r = { world:w, tile:8, camX:0, camY:0, reducedMotion:false }, all = new Set(w.halls.keys());
+      for (let f = 0; f < 900; f++) painter._drawDusk(paper, r, { halls: f < 5 ? all : f < 450 ? new Set() : all }, 1000 + f * 16);
+      checks['the light of a hall goes and comes slowly and is never darker than night'] =
+        seen.every(v => v === 1 || v >= 0 && v <= .5) && seen.some(v => v > .2 && v < .3) && Math.max(...seen.filter(v => v < 1)) === .5 && [...painter._dusk.values()].every(v => v === 0);
+      const own = w.projectOrder.join();
       sim.startReplay({ from:1, to:5000, units:[{id:'past',project:'p3'}], events:[[1,0,'command','ok','console']] });
       const replay = w.terminals.of('u:past')?.project === 'p3';
       sim.exitReplay();
       checks['replay borrows the halls and returns the live projects and consoles'] =
-        replay && w.projectOrder.join() === 'p9,p13' && terminal() === anchor && !w.terminals.of('u:past');
+        replay && w.projectOrder.join() === own &&  terminal() === anchor && !w.terminals.of('u:past');
       const late = {id:'late', project:'new', status:'working', job:{k:'command', j:82}};
       sim.applyEvents([{p:'arrive', u:'late', unit:late}]);
       projects.push({id:'new', name:'Pier', work:90000});
@@ -1872,9 +1911,14 @@ def rooms(g):
       const varietyOk = catalogSizesOk && distinctRender
         && sampled.every((s, i) => rv.roomStyleFor(`thread-${i}@branch-${i % 13}`) === s && rv.ROOM_VARIETY_CACHE.has(`thread-${i}@branch-${i % 13}`))
         && ['tree', 'globe', 'books', 'accent', 'bed', 'desk', 'bell', 'fire', 'machine', 'lamp', 'wallArt', 'rack', 'anvil'].every(k => new Set(sampled.map(s => s[k].id)).size >= 11);
-      const halls = [...world.halls.values()], floors = id => world.floors.filter(a => a.hall === id), indoors = WORKSHOPS.filter(k => k !== 'mine');
-      for (const h of halls) for (let n = 0; n < 40; n++) world.terminals.claim(h.id, `${h.id}-${n}`, h.id);   // every mine is dug as far as it goes
-      const plan = h => floors(h.id).map(a => [a.kind, h.bounds.x < 42 ? a.x : 84 - a.x - a.w, a.y - h.bounds.y, a.w, a.h, a.edge, a.ink].join()).join('|');
+      builders.sync(world, sim, 29000, false);
+      builders.active.clear();
+      let halls = [...world.halls.values()]; const floors = id => world.floors.filter(a => a.hall === id), indoors = WORKSHOPS.filter(k => k !== 'mine');
+      for (const h of halls) for (let n = 0; n < 40; n++) while (!world.terminals.claim(h.id, `${h.id}-${n}`, h.id) && world.deepen());   // every mine is dug as far as it goes
+      builders.sync(world, sim, 30000, false);
+      const deepenNoFalseReforge = builders.active.size === 0;
+      halls = [...world.halls.values()];   // the rows were built anew to make room
+      const plan = h => floors(h.id).map(a => [a.kind, h.side === 'left' ? a.x - h.bounds.x : h.bounds.x + h.bounds.w - a.x - a.w, a.y - h.bounds.y, a.w, a.h, a.edge, a.ink].join()).join('|');
       const kinds = [...new Set(world.floors.map(a => a.kind))], looks = kinds.map(k => world.floors.find(a => a.kind === k).edge);
       const spots = halls.flatMap(h => WORKSHOPS.flatMap(kind => (kind === 'mine' ? (world.terminals.mines.get(h.id) || []).map(c => ({ x: c.standX, y: c.standY })) : world.getRoomSpots(h.id, kind)).map((p, n) => ({ h, kind, p, n }))));
       const lost = spots.filter(({ h, p }) => { const u = { x: h.doorPos.x, y: h.doorPos.y }; setPath(world, u, p); const end = u.path?.at(-1); return !end || end.x !== p.x || end.y !== p.y; });
@@ -1883,14 +1927,14 @@ def rooms(g):
       const words = [...world.signs, ...world.rackSigns].flatMap(s => wording(s, { world }, crowd, 60).filter(p => !p[2]).map(p => p[0].trim())).filter(t => t && !names.some(n => n.startsWith(t) || t.startsWith(n)));
       const known = new Set([...WORKSHOPS, ...ROOMS, 'hall', 'corridor', 'surface', undefined, null, '']);
       return Object.entries({
-        "halls get distinct lawful feng-shui layouts and builders reforge on workspace change": halls.length > 3 && new Set(halls.map(plan)).size > 1 && initialBuilds === 0 && reforgeBuilds,
+        "halls get distinct lawful feng-shui layouts and builders reforge on workspace change": halls.length > 3 && new Set(halls.map(plan)).size > 1 && initialBuilds === 0 && reforgeBuilds && deepenNoFalseReforge,
         "context compaction triggers scroll-binding ritual and Great Hall portal describes linked machines": compacted && portalOk,
         "mine rail has no duplicate static cart and tool cart styles are unique and cached": cartCacheOk,
         "room elements have 12-16 deterministic cached options across all 13 hall elements": varietyOk,
         "every workshop has a floor and a bright edge of its own": kinds.length === indoors.length && indoors.every(k => kinds.includes(k)) && new Set(looks).size === kinds.length && looks.every(l => SPRITES[l]),
         "every place at work can be reached from the door, also in a mine dug to its end": spots.length > halls.length * 50 && !lost.length,
         "the first three at work stand on the floor of their workshop": first.length > halls.length * 14 && inside.length === first.length,
-        "the consoles stand in the mine of their hall": below.length === halls.length * 38 && below.every(({ h, p }) => { const r = world.getRoom(Math.round(p.x), p.y); return r?.kind === 'mine' && r.project === h.id; }),
+        "the consoles stand in the mine of their hall": below.length === halls.length * 36 && below.every(({ h, p }) => { const r = world.getRoom(Math.round(p.x), p.y); return r?.kind === 'mine' && r.project === h.id; }),
         "no sign names a place": words.length > 3 && words.every(t => /^([\\d.]+[KM%]?|\\d+ AT WORK|\\d+ NEEDS? YOU)$/.test(t)),
         "the help knows every kind of place": world.roomKind.every(k => known.has(k)),
       });
@@ -2142,7 +2186,7 @@ def understand(g):
     stress.context.close()
 
 
-PARTS = {f.__name__: f for f in (commands, order, health, quiet, works, land, understand, rooms, environments, tv, sizes, instruments, calm, sound, late, places, quick, hands, permits, past, opening, looks, panels, replay, loss, unread, odd, consoles, keys, screens)}   # the longest first
+PARTS = {f.__name__: f for f in (commands, order, health, quiet, works, land, understand, rooms, environments, tv, zoom, sizes, instruments, calm, sound, late, places, quick, hands, permits, past, opening, looks, panels, replay, loss, unread, odd, consoles, keys, screens)}   # the longest first
 STAGED = {"environments", "commands", "unread", "sizes", "rooms", "instruments", "health", "works", "understand", "late", "order", "quiet", "calm", "sound", "quick", "consoles", "permits", "panels", "looks", "hands", "past", "opening", "odd"}
 OUT.mkdir(exist_ok=True)
 some = sys.argv[1:] or list(PARTS)

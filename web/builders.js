@@ -285,21 +285,32 @@ export class Builders {
 
     const openSlots = new Set();
     for (const hall of world.halls.values()) {
-      const slot = world.idx(hall.bounds.x, hall.bounds.y);
+      const slot = `${hall.bounds.x},${hall.rowIdx ?? hall.bounds.y}`;
       openSlots.add(slot);
       const prev = this.slots.get(slot);
-      const cur = { id: hall.id, seed: hall.seed, planSig: hall.planSig };
+      const cur = { id: hall.id, seed: hall.seed, planSig: hall.planSig, y: hall.bounds.y };
       this.slots.set(slot, cur);
-      if (!this.ready || reducedMotion || sim?.mode === "replay") continue;
       const existing = this.active.get(hall.id);
+      if (prev && prev.id === cur.id && prev.y !== cur.y && existing) {
+        const dy = cur.y - prev.y;
+        existing.bounds.y += dy;
+        for (const w of existing.workers) { w.sy += dy; w.ty += dy; }
+        for (const m of this.masons) {
+          if (m.jobId !== hall.id) continue;
+          m.y += dy; m.startY += dy;
+          const st = existing.workers[m.stationIdx];
+          if (st && m.path.length) routeMason(world, m, st.tx, st.ty, nowMs, 8.5, 12, 2.3);
+        }
+      }
+      if (!this.ready || reducedMotion || sim?.mode === "replay") continue;
       if (!prev || prev.id !== cur.id || prev.seed !== cur.seed) {
         // Preserve existing oldImg if hall changed again while builders are still sprinting in
         const keepOld = existing && (nowMs - existing.since) < (existing.travel || 0) ? existing.oldImg : null;
-        const oldImg = keepOld || (typeof snapshot === "function" ? snapshot(hall.bounds) : null);
+        const oldImg = keepOld || (typeof snapshot === "function" ? snapshot(hall) : null);
         this.spawn(hall, "full", nowMs, sim, oldImg, world);
       } else if (prev.planSig !== cur.planSig) {
         const keepOld = existing && (nowMs - existing.since) < (existing.travel || 0) ? existing.oldImg : null;
-        const oldImg = keepOld || (typeof snapshot === "function" ? snapshot(hall.bounds) : null);
+        const oldImg = keepOld || (typeof snapshot === "function" ? snapshot(hall) : null);
         this.spawn(hall, "upgrade", nowMs, sim, oldImg, world);
       }
     }
@@ -507,13 +518,13 @@ export function drawBuildersMask(ctx, r, builders, nowMs) {
     // Keep old room's pixel-art fire alive on the unrevealed portion during hold & sweep
     const oldFires = job.oldImg._fires;
     if (oldFires && oldFires.length && clipW > 0) {
-      const scale = t / (job.oldImg._drawT || t), u = t / 16;
+      const u = t / 16;
       const phase = (b.y * 17 + b.x * 3) % 31;
       ctx.beginPath();
       ctx.rect(clipX, by, clipW, bh);
       ctx.clip();
       for (const fire of oldFires) {
-        drawFireFlame(ctx, bx + fire.x * scale, by + fire.y * scale, u, fire.style, fire.isHearth, fire.fireState, nowMs, reducedMotion, fire.lit, phase);
+        drawFireFlame(ctx, bx + fire.tx * t, by + fire.ty * t, u, fire.style, fire.isHearth, fire.fireState, nowMs, reducedMotion, fire.lit, phase);
       }
     }
     ctx.restore();
