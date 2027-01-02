@@ -83,7 +83,7 @@ The overview map shows the castle at two pixels per tile before scaling. A white
 | `h` | Fit the castle down to 8 px per tile. Press again to return. |
 | `1`–`9`, `Tab` | Select by number or move to the next dwarf, waiting agents first. Replay uses `1`–`3` for speed. |
 | `Enter`, `f`, `o` | View the selection, follow it or open its T3 link from the unit or single console view. |
-| `u`, `c`, `t`, `b`, `e` | Units, Consoles, Tools, Permissions, Health. |
+| `u`, `c`, `t`, `b`, `e`, `v` | Units, Consoles, Tools, Permissions, Health, Environments. |
 | `a`, `l`, `?` | Announcements, Legends, Help. |
 | `z`, `m`, `g`, `Space`, `Esc` | Calm view, sound, graphics or text, pause or resume, back. |
 

@@ -8,6 +8,7 @@ The server uses Python's standard library. The page uses plain JavaScript. Run t
 | `API.md`, `docs/DESIGN.md` | The feed, the castle, its screens and controls |
 | `server.py` | The web server and JSON routes |
 | `live.py`, `demo.py` | T3 Code data read from SQLite, or invented agents and machine readings |
+| `environments.py` | Linked environment snapshots read from T3 Code's database, or sample links for `--demo` |
 | `feed.py` | Jobs, running commands, numbered events and counts shared by both feeds |
 | `instruments.py` | Tool names, instruments, refusals and masking |
 | `machine.py` | Processor, RAM, swap and graphics card readings |
@@ -22,10 +23,11 @@ The following files are in `web/`.
 | Files | What they do |
 | --- | --- |
 | `index.html`, `style.css`, `icon.png` | Page, layout and browser icon |
-| `main.js`, `feed.js` | Start the game, poll the feed and connect the simulation to the page. `main.js` also exposes `window.fort.debug()`. |
+| `main.js`, `feed.js`, `cadence.js` | Start the game, poll the feed, connect the simulation to the page and pace animation beats. `main.js` also exposes `window.fort.debug()`. |
 | `sim.js`, `path.js`, `replay.js` | Act out jobs, write announcements, find paths and replay a day |
 | `names.js`, `numbers.js`, `palette.js` | Names, context and time, agent numbers, colours, glyphs, instruments and skills |
-| `world.js`, `plans.js`, `commons.js`, `halls.js` | Map, furniture, shared rooms and project halls |
+| `world.js`, `plans.js`, `commons.js`, `halls.js`, `fengshui.js` | Map, furniture, shared rooms, project halls and the hall layout solver |
+| `builders.js`, `room_variety.js`, `hall_fx.js`, `forge_name.js` | Hall builders, deterministic room variety, live telemetry effects and hammered hall signs |
 | `mine.js`, `terminals.js`, `stones.js` | Dig galleries, assign a console to a command and drop stones when it fails |
 | `surface.js`, `draw_surface.js` | Place and draw the river, road, depot and gate |
 | `health.js`, `works.js`, `works_draw.js` | Format readings, place the works and draw them in both looks |
@@ -39,16 +41,18 @@ The following files are in `web/`.
 | `help.js`, `legend.js` | Help and the little castle that supplies its pictures |
 | `input.js`, `calm.js`, `tv.js`, `tv.css` | Keyboard, mouse, touch, camera tour and TV controls and layout |
 | `sound.js` | Sound effects, and the music you put into `web/music/` |
-| `gfx/sprites.png`, `sprites.js`, `tiles.js`, `fort.ttf` | Generated pictures, their index, text tiles and panel font |
+| `fengshui.html`, `fengshui.css`, `fengshui_page.js`, `fengshui_draw.js`, `fengshui_crew.js` | Standalone hall layout workshop with sample data |
+| `gfx/sprites.png`, `sprites.js`, `gfx/fires.png`, `fires.js`, `tiles.js`, `fort.ttf` | Generated pictures, fire atlas, sprite indices, text tiles and panel font |
 
 ## Tests
 
 ```sh
 python3 -m unittest discover -s tests -p 'test_*.py'
+node tests/fengshui.mjs
 python3 tests/check.py
 ```
 
-`tests/test_server.py` and `tests/test_machine.py` use Python's standard library. `tests/check.py` runs the page in Chromium with demo feeds. It needs Playwright and ffmpeg. To run just two parts, use `python3 tests/check.py replay calm`.
+`tests/test_server.py`, `tests/test_machine.py` and `tests/test_environments.py` use Python's standard library. `tests/fengshui.mjs` tests the hall layout solver in Node.js. `tests/check.py` runs the page in Chromium with demo feeds. It needs Playwright and ffmpeg. To run just two parts, use `python3 tests/check.py replay calm`.
 
 For the browser checks, install Playwright and Chromium with `python3 -m pip install playwright` and `python3 -m playwright install chromium`.
 
@@ -108,6 +112,7 @@ The hand also knows `decline`, `answer`, `key` and `stop`. Use only made-up word
 - `python3 sound/mix.py` renders the game's sound effects in sequence and reports their levels. It needs Playwright with Chromium and ffmpeg. The films use the same mixer.
 - `python3 sound/mix.py piece FILE NAME` trims a recording, sets its level to suit the sounds and saves it as `web/music/NAME.mp3` for the game to play. It also uses ffprobe. Git ignores the folder.
 - `python3 tools/make_sprites.py` needs Pillow. It packs 482 named sprites into `web/gfx/sprites.png` and writes `web/sprites.js` and `web/icon.png`. The index gives each sprite's position and frame count. It adds width and height for sizes other than 16 × 16 px.
+- `python3 tools/make_fires.py` needs Pillow. It builds the animated fire atlas `web/gfx/fires.png` and its index `web/fires.js`.
 - `tools/sprite_kit.py` holds the DB16 palette and helpers for source tiles, pixel maps and colour changes. `tools/pixels.py` draws on a canvas of any size. See [the tile sources](../tools/dawnlike/SOURCE.md).
 - The pictures come from `tools/art_ui.py`, `tools/art_surface.py`, `tools/art_walls.py`, `tools/art_rooms.py`, `tools/art_floors.py`, `tools/art_furniture.py`, `tools/art_commons.py` and `tools/art_mine.py`.
 - `python3 tools/make_font.py` needs fontTools. It builds the 256 CP437 tiles in `web/tiles.js` and the panel font `web/fort.ttf` from `tools/unscii/unscii-8.hex`, `tools/unscii/unscii-16.hex` and the builder's own glyphs. See [the font sources](../tools/unscii/SOURCE.md).

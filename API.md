@@ -37,12 +37,13 @@ If the live reader has had no successful reading for more than 12 seconds, `/api
 {now, cursor, run, demo, music: [file name],
  projects: [{id, name, work, today, active, lines?, ctx?, seed?, pr?}],
  units: [UNIT with job: JOB|null, cmds?: [COMMAND]],
- limits: [{name, left, resets: time|null, at, burn?, eta?}], caravans: [{name, next}],
+ limits: [{name, left, resets: time|null, at, span?, burn?, eta?}], caravans: [{name, next}],
+ tokens: [{provider, total, input, cached, output, turns}],
  totals: {kind: count, fails, blocks},
  tools: [{x, w, n, fails, blocks, last}],
  refused: [BLOCK], machine: MACHINE|null}
 
-UNIT    = {id, parent: unit id|null, project, title, provider: claude|codex|gemini|local|other,
+UNIT    = {id, parent: unit id|null, project, title, provider: claude|codex|gemini|grok|local|other,
            model, effort: value|null, status, since, born, last, n: {kind: count}, fails, blocks,
            ctx: [used, limit|null, room|null]|null, cache?: [ratio, expiresAt|null]|null,
            plan?: [done, active, total]|null, pr?: PR|null, branch?: text|null, lines?: count,
@@ -64,7 +65,7 @@ MACHINE = {t, cpu: {name, threads, load, temp}, ram: {used, total}|null, swap: {
 - `j` is a job number assigned by the server. Use it to match a job to its events and console. `cmds` lists running commands, oldest first, including any listed in the background (`bg: 1`). Each entry gives the number `j`, label `l`, program `w` and start time `t`. A matching open call and background task share a number and count once. A command known only from the background list can appear or disappear without a start or end event. The feed leaves every command held for approval out of `cmds` even if it is the unit's `job`. Only the first pending request appears as `ask`. Approving one command lets it appear in `cmds` while the others wait. Once refused, a command stays out of both `cmds` and `job` until its call closes. The feed omits `cmds` on units with none.
 - `ctx` gives three token counts. `used` is the context in use. `room` is the model's capacity. `limit` is the threshold for automatic compaction, capped at `room` and set to `room` if the threshold is missing. The page divides `used` by `limit` and caps the result at 100%. If T3 Code does not know the capacity, `limit` and `room` are null and the page shows `used` alone. The live feed checks the last five turns on the active provider thread, latest first. If no thread is active, it uses the provider thread of the last turn. It takes the first turn it finds with both `used` and `room` above zero, or else the first with `used` above zero. Without one, `ctx` is null. The demo gives no count for Gemini. For Claude it reports a limit of 217,000 and a capacity of 1,000,000.
 - `ask.l` is a short description. `cmd` gives the request or question (up to 600 characters live), `r` the reason, `t` the time it began and `options` the choices for the first question or the permission. An empty list can mean a free answer or a task only the user can finish. `mode` describes T3's rules. With `full` the agent program can still ask. `edits` allows edits and asks before commands, `auto` leaves the decision to the agent and `ask` asks before commands and edits.
-- `refused` lists up to 40 refusals from the last 14 days, latest first. `l` describes the call and `r` gives the reason. `limits` gives the percentage left, the reset time if known and the check time `at`. The live feed takes checks less than 2 h old. Live `caravans` lists up to six scheduled tasks in order of next run.
+- `refused` lists up to 40 refusals from the last 14 days, latest first. `l` describes the call and `r` gives the reason. `limits` gives the percentage left, the reset time if known, the window length `span` in milliseconds when known, and the check time `at`. The live feed takes checks less than 2 h old. `tokens` sums tokens used per provider over the last 24 h (`total`, `input`, `cached`, `output` and `turns`). Live `caravans` lists up to six scheduled tasks in order of next run.
 
 **Linked environments.** The state also includes `environments`, a list of outgoing T3 Code links. Each entry has `id`, `name`, `status` (`linked`, `error` or `expired`), `lastReached` (milliseconds or null) and `working` (the number of remote threads whose latest task is running or waiting). Status reflects the node's records at the last reading.
 

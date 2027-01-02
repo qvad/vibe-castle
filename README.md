@@ -96,11 +96,11 @@ Other live cues appear as T3 Code reports them: a doorway pennant and crystal fo
 
 You can also try hall layouts on their own at `http://localhost:8437/fengshui.html` (sample data only).
 
-Every running command has a console of its own, even if one agent runs ten at the same time. If its dwarf stands somewhere else, a number under the console says whose command it is. When all consoles of a hall are in use, the mine is dug further, up to 38 of them.
+Every running command has a console of its own, even if one agent runs ten at the same time. If its dwarf stands somewhere else, a number under the console says whose command it is. When all consoles of a hall are in use, the mine is dug further, up to 36 of them.
 
 The bubble over a dwarf shows its number, the instrument it is using, and the size of its context, such as `147K` tokens. The line under it fills up until the agent has to shorten its context: green, yellow from 70% on, red from 90% on. The wall of each hall shows the size of all contexts at work there. If T3 Code does not know how much the model takes, there is a number without a line. For Gemini it knows no size at all, so none is shown.
 
-You can tell the agents apart by their caps and the borders of their work bubbles. White means OpenAI (Codex), blue means Gemini, orange means Claude and green means local AI. Other dwarves wear grey.
+You can tell the agents apart by their caps and the borders of their work bubbles. White means OpenAI (Codex), blue means Gemini, orange means Claude, magenta means Grok and green means local AI. Other dwarves wear grey.
 
 Three signs mean that something is held up:
 
@@ -123,7 +123,8 @@ Both pictures on this page were recorded with T3 Code 0.1.18 and made-up tasks. 
 | `c` | Consoles: the commands of the working agents and their output, for up to 12 agents |
 | `t` | Tools: the 60 tools used most in the last 24 hours, with uses, failures and refusals |
 | `b` | Permissions: what waits for you, and the last 12 refused calls of 14 days with the reason |
-| `e` | Health: the processor, the RAM, every graphics card, and what is left of your AI limits |
+| `e` | Health: the processor, the RAM, every graphics card, what is left of your AI limits and 24-hour token totals |
+| `v` | Linked environments: switch between this node and linked machines |
 | `u` `a` `l` | All agents, the last 180 announcements, and up to 30 past days to replay |
 | `z` | Calm view fills the window with the map. The camera stays still when all the active halls fit on screen. |
 | `m` | Switches the sound on and off |
